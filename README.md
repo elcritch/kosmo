@@ -33,6 +33,7 @@ in the core of Merenda/NimKit and Kosmo.
 
 PR's and issues welcome!
 
+
 ## Build and run
 
 Use Nim 2.4.4 or newer and [Atlas](https://github.com/nim-lang/atlas) 0.17.0 or newer.
@@ -50,6 +51,15 @@ your user. See the [installation guide](docs/releasing-kosmo.md#installing-and-u
 for build tools, binary installers, and updates.
 
 It's not regularly tested but `nimble setup` should work as well with Nimble >= 0.28.
+
+## Eye Candy
+
+<img width="1840" height="1191" alt="Screenshot 2026-12-21 at 4 31 41 PM" src="https://github.com/user-attachments/assets/1f23cbd2-329c-4db0-b0c1-8b861c044fda" />
+<img width="1796" height="1147" alt="Screenshot 2026-12-21 at 4 31 54 PM" src="https://github.com/user-attachments/assets/fceb4d11-4b5e-447c-83be-59e974209806" />
+<img width="1796" height="1147" alt="Screenshot 2026-12-21 at 4 32 09 PM" src="https://github.com/user-attachments/assets/32bb6060-34fb-49c9-95e1-3e1948e5d3c6" />
+<img width="1840" height="1191" alt="Screenshot 2026-12-21 at 4 32 25 PM" src="https://github.com/user-attachments/assets/d45d1b75-5db7-4170-9703-d09d6039171c" />
+<img width="1840" height="1191" alt="Screenshot 2026-12-21 at 4 33 06 PM" src="https://github.com/user-attachments/assets/94c0d3ca-270a-48d0-a7a4-1538894c1700" />
+
 
 ## Find your way around
 
