@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build exactly one release component with the same compiler as its library.
+# Prepare one release component with the same compiler as its library.
 set -euo pipefail
 
 compiler=(nim)
@@ -12,25 +12,9 @@ fi
 
 case ${1:?expected nimkit or kosmo} in
   nimkit)
+    # Kosmo links the prebuilt library from the Merenda release Atlas resolved.
     mkdir -p build/release dist
-    if [[ -n ${MERENDA_MACOS_ARCH:-} ]]; then
-      # Binny loads the native dylib to read the layouts, even on the second build.
-      test -s "${MERENDA_LAYOUT_LIBRARY:?}"
-      # Only Binny's runtime object bypasses Nim's --passC architecture flags.
-      shim=$(mktemp -d)
-      trap 'rm -rf "$shim"' EXIT
-      cat > "$shim/clang" <<'CLANG'
-#!/bin/bash
-if [[ $1 == -c && $2 == -fPIC && $3 == */runtime.c ]]; then
-  exec /usr/bin/clang -arch "$MERENDA_MACOS_ARCH" "$@"
-fi
-exec /usr/bin/clang "$@"
-CLANG
-      chmod +x "$shim/clang"
-      export PATH="$shim:$PATH"
-    fi
-    "${compiler[@]}" buildDynlib
-    test -s deps/merenda/build/libmerenda_nimkit_bindings/merenda_nimkit_terminal.nim
+    bash .github/scripts/fetch-nimkit.sh
     ;;
   kosmo)
     "${compiler[@]}" c -r --skipParentCfg --hints:off \

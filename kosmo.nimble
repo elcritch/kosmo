@@ -6,6 +6,6 @@ srcDir        = "src"
 bin           = @["kosmo"]
 
 requires "nim >= 2.4.4"
-requires "gh:elcritch/merenda == 0.38.6 [terminal, chronos, mermaid]"
+requires "gh:elcritch/merenda == 0.38.9 [terminal, chronos, mermaid]"
 requires "gh:fox0430/moe#195dcd8946705eb6a7445bebfc3a18b075576aab"
 requires "gh:elcritch/ACPort#devel"
