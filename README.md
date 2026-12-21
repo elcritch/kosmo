@@ -3,12 +3,22 @@
 ![Kosmo’s robot eating chocolate on a keyboard beside a planet wearing the Nim crown](data/kosmo-banner-orbit-crown.png)
 
 Kosmo aims to be the best code editor in the cosmos! Kosmo already supports a wide
-range of features.
+range of features that you've come to expect from VSCode - except without the bloatware and endless notifications.
 
-It's a desktop code editor for people who work with Vim keys, a shell,
-and Git. Open a project and put your source, a running terminal, and the diff
-you’re reviewing in the same window. You can also follow a Codex or Claude Code
-session alongside the files it changes.
+It's a desktop code editor for people who've done it all. It's for those who work with Vim keys or those who prefer standard editors. It supports terminals as first class tabs but also aims to support convenient GUI interfaces with features like fast memory-efficient realtime Git-diff viewing.
+
+There's built in support for a number of useful features already:
+
+- Support for language syntax using TextMate Grammars with online search
+- Full multi-threading for syntax highlighting, file search, etc - stay fast 
+- Fast GPU accelerated rendering aiming for > 100Hz FPS
+- Git-diff viewer with support for branches, auto refresh, collapsable diffs
+- CLI tool to open new files, windows, new intances, etc (see `kosmo --help`)
+- Support tmux for seemless persistent remote sessions in the terminal (`kosmo --tmux ...`)
+- Fast and smooth Chat UI view for working with Claude and Codex
+- Remote agent sessions in Chat UI with `kosmo-remote`
+- Classic macOS like sticky notes (?!)
+- Plus many more!
 
 Kosmo began as an app in the [Merenda](https://github.com/elcritch/merenda)
 repository and split into its own project with version 1.0.0. Written in Nim,
@@ -16,9 +26,16 @@ Kosmo still uses Merenda for its desktop interface on macOS, Linux, FreeBSD,
 and Windows. [Moe](https://github.com/fox0430/moe) provides the Vim-style
 editing engine.
 
+Kosmo is largely agentic written but not *vibe coded*. I continually review the code,
+the architecture, and built on many years now trying to build better GUI library with Nim to
+enable making better apps. Agents allowed me to achieve this by building what I wanted to see
+in the core of Merenda/NimKit and Kosmo.
+
+PR's and issues welcome!
+
 ## Build and run
 
-Use Nim 2.4.4 or newer and [Atlas](https://github.com/nim-lang/atlas).
+Use Nim 2.4.4 or newer and [Atlas](https://github.com/nim-lang/atlas) 0.17.0 or newer.
 
 ```sh
 git clone https://github.com/elcritch/kosmo.git
@@ -31,6 +48,8 @@ atlas-run build
 Run `nim install_kosmo` to install the desktop app and the `kosmo` command for
 your user. See the [installation guide](docs/releasing-kosmo.md#installing-and-updating)
 for build tools, binary installers, and updates.
+
+It's not regularly tested but `nimble setup` should work as well with Nimble >= 0.28.
 
 ## Find your way around
 
