@@ -1,0 +1,38 @@
+# Changes
+
+## 1.0.0
+
+- Kosmo now builds and releases independently of Merenda. Agent sessions and SSH projects are available under `kosmo/services`.
+
+## 0.38.6
+
+- Kosmo can run Claude Code and Codex [over SSH](docs/agent-sessions.md#chats-over-ssh)
+  on macOS and Linux. Remote chats use the host's profiles and can reconnect
+  to active turns and approvals. Direct mode is available when the host
+  cannot keep a persistent helper running. The agent menu lists SSH aliases
+  and recent remote projects without polling hosts.
+- Run `install_remote.sh` on macOS, Linux or FreeBSD to install
+  `kosmo-remote` from the matching release archive.
+- Windows releases now ship a single amd64 app archive and its debug symbols.
+
+- Drag queued messages in Kosmo to change their send order. Select a row
+  and click **Edit** to change its text or settings in the composer.
+- Kosmo runs several chats at once, each with its own client. A Codex chat
+  can start while a Claude Code turn runs.
+- Codex subagents and background commands keep running after the turn that
+  started them ends. Kosmo used to end the client and interrupt them. The
+  composer shows what still runs, and a follow-up reuses the same client.
+- Right-click a chat in Kosmo's history to open it, continue it in a
+  terminal, stop its turn or background work, copy its ID, resume command or
+  transcript path, or show its transcript in Finder.
+- Choose Claude Code or Codex and a profile in the toolbar, then click
+  **New** to start a chat. Both agents are available regardless of the
+  history filter. Rings beside Send show the displayed account's remaining
+  five-hour and weekly limits.
+  [Agent sessions](docs/agent-sessions.md#accounts)
+- Kosmo keeps chat settings above the progress and send controls at every
+  pane width. Codex chats offer Standard and Priority processing.
+- Kosmo uses ACPort for live chats when a Codex or Claude ACP adapter is
+  installed. Local transcripts and Git snapshots still power history and diffs.
+- Links in Kosmo chats open local files in the editor and web pages in the
+  default browser.

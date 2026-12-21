@@ -9,33 +9,44 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: '2.2.10'
-
-      - name: Cache Atlas deps
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: deps
-          key: ${{ runner.os }}-atlas-${{ hashFiles('*.nimble') }}
-          restore-keys: |
-            ${{ runner.os }}-atlas-
+          key: ${{ runner.os }}-atlas-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
-      - name: Add Atlas to PATH
-        run: echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+      - name: Install Atlas and Nim
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          bash .github/scripts/install-atlas.sh
+          "$HOME/.local/bin/atlas" env 2.4.4 --binary --github-path
 
-      - name: Install Atlas
-        shell: bash
-        run: curl -fsSL https://raw.githubusercontent.com/nim-lang/atlas/HEAD/install.sh | bash -
+      - name: Install desktop and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang xvfb xauth tmux libx11-xcb-dev libxcb1-dev libxcursor-dev \
+            libxkbcommon-dev libxrender-dev libgl1-mesa-dev libgles2-mesa-dev \
+            libegl1-mesa-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri \
+            libglx-mesa0 libegl-mesa0 libgles2
+          atlas install -tuk
 
-      - name: Check Atlas version
-        run: atlas -v
+      - name: Check test imports
+        run: nim e --skipParentCfg:on --skipProjCfg:on .github/scripts/check_test_imports.nims
 
-      - name: Install dependencies
-        run: atlas install
+      - name: Build Kosmo and the SSH helper
+        run: |
+          atlas-run build
+          ./kosmo --version
+          nim c -o:kosmo-remote apps/kosmo_remote/kosmo_remote.nim
 
-      - name: Run tests
-        run: nim test
+      - name: Run Kosmo tests in groups
+        run: |
+          atlas-run tests --compile-only kosmo
+          xvfb-run -a bash .github/scripts/run-test-suites.sh ./deps/.nimcache/tests/tkosmo/tkosmo
+
+      - name: Run integration tests
+        run: xvfb-run -a atlas-run tests integrations

@@ -3,16 +3,16 @@
 ## Project Structure & Modules
 - `src/`: Library modules. Keep the root module named after the package.
 - `tests/`: Unit tests using Nim's `unittest`; test files should start with `t`.
-- Root files: `nim_repo.nimble` for package metadata, `config.nims` for common compiler switches, and `README.md` for usage.
+- Root files: `kosmo.nimble` for package metadata, `config.nims` for common compiler switches, and `README.md` for usage.
 
 ## Build, Test, And Development
 - Install deps with Atlas: `atlas install`.
 - Do not use Nimble for dependency resolution in normal development; use Atlas and its generated `deps/` folder and `nim.cfg`.
 - Run multiple or all tests with `atlas-run tests [test-selections]`. Omit selections to run the full suite, or pass one or more test selectors to run focused tests. Selectors match as `foo` -> `tests/tfoo*.nim`, `foo.nim` -> `tests/tfoo.nim`, and `examples/foo*.nim` -> `examples/foo*.nim`. Do not adjust the `--jobs` count or the `--nimcache`.
-- Compile the example bundle with `atlas-run tests --compile-only examples/all_compile.nim`; do not run `examples/all_compile.nim` as a test.
+- Import editor tests in `tests/tkosmo.nim` and process or native integration tests in `tests/tintegrations.nim`.
 - Execute a single test locally using Nim:
-  - `nim r tests/ttransfer.nim`
-  - `nim r tests/ttransfer.nim -d:debug`
+  - `nim c -r tests/tkosmo.nim`
+  - `nim c -r -d:debug tests/tkosmo.nim`
 
 
 ## Coding Style & Naming
