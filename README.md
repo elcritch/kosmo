@@ -1,14 +1,14 @@
 # Kosmo
 
-Kosmo is a desktop code editor for people who work with Vim keys, a shell,
+![Kosmo’s robot eating chocolate on a keyboard beside a planet wearing the Nim crown](data/kosmo-banner-orbit-crown.png)
+
+Kosmo aims to be the best code editor in the cosmos! Kosmo already supports a wide
+range of features.
+
+It's a desktop code editor for people who work with Vim keys, a shell,
 and Git. Open a project and put your source, a running terminal, and the diff
 you’re reviewing in the same window. You can also follow a Codex or Claude Code
 session alongside the files it changes.
-
-Say a test fails and prints a stack trace. Press **Shift-F6** in the terminal.
-Kosmo labels the file locations on screen. Type a label to jump to that line,
-fix the code, then switch back to the terminal to rerun the test. The same
-hints let you open a URL with **F6** or copy a word with **Alt-F6**.
 
 Kosmo began as an app in the [Merenda](https://github.com/elcritch/merenda)
 repository and split into its own project with version 1.0.0. Written in Nim,
