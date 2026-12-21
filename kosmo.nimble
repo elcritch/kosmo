@@ -1,4 +1,4 @@
-version       = "1.0.0"
+version       = "1.0.1"
 author        = "Jaremy Creechley"
 description   = "Desktop code editor built with Merenda and Moe"
 license       = "GPL-3.0"

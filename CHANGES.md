@@ -1,5 +1,9 @@
 # Changes
 
+## 1.0.1
+
+- Document the desktop and remote helper installers.
+
 ## 1.0.0
 
 - Kosmo now builds and releases independently of Merenda. Agent sessions and SSH projects are available under `kosmo/services`.

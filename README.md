@@ -33,6 +33,24 @@ in the core of Merenda/NimKit and Kosmo.
 
 PR's and issues welcome!
 
+## Install
+
+To install the latest Kosmo release on macOS, Linux, or FreeBSD, run
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/elcritch/kosmo/main/install.sh | bash
+```
+
+For SSH agent sessions, install the `kosmo-remote` helper on the remote host
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/elcritch/kosmo/main/install_remote.sh | sh
+```
+
+Both installers download and verify the release for the host's platform. Set
+`KOSMO_VERSION` to a release tag to install a specific version. See the
+[installation guide](docs/releasing-kosmo.md#installing-and-updating) for
+installation paths and other options.
 
 ## Build and run
 

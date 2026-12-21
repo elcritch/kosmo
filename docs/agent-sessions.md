@@ -51,7 +51,7 @@ and profile, then click **New** or open an existing conversation.
    The script downloads the latest Kosmo archive for the host, verifies
    its SHA-256 checksum and installs only `~/.local/bin/kosmo-remote`.
    To match a specific desktop release, use
-   `ssh myhost 'KOSMO_VERSION=v1.0.0 sh -s' < install_remote.sh`.
+   `ssh myhost 'KOSMO_VERSION=v1.0.1 sh -s' < install_remote.sh`.
    You can also extract `kosmo-remote` from the matching archive manually.
 
    To build it from a checkout with Atlas dependencies installed, run
