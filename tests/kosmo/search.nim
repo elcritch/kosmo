@@ -3,7 +3,7 @@ import std/[monotimes, options, os, strutils, tempfiles, times, unicode, unittes
 import figdraw
 import sigils/threads
 
-import merenda/services/filesystem/filesearch
+import kosmo/services/filesystem/filesearch
 import merenda/nimkit
 import kosmo
 import pkg/kosmo/viewersearch

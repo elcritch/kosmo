@@ -7,6 +7,7 @@ when defined(posix):
 import integrations/fixtures/kosmolspexec
 import integrations/fixtures/moefrontendexec
 import integrations/processdescriptors
+import integrations/gitprocesslifecycle
 import integrations/atomicsaves
 import integrations/kosmolsp
 import integrations/kosmoupdater

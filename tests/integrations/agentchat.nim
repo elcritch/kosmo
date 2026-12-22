@@ -9,7 +9,7 @@ import sigils/threads
 import merenda/foundation/mainthreadwork
 import merenda/nimkit
 import kosmo
-import merenda/services/git/processes
+import kosmo/services/git/processes
 
 proc waitForReply(panel: KosmoAgentPanel, text = "First paragraph"): bool =
   let deadline = getMonoTime() + initDuration(seconds = 60)

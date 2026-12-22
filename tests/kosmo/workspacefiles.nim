@@ -6,11 +6,10 @@ import
 import dmon
 import sigils/[core, threads]
 import merenda/nimkit
-import merenda/services/git/[processes, status]
+import kosmo/services/git/[processes, status]
 import kosmo
-import
-  merenda/services/filesystem/
-    [listings, workspacefiles, workspacewatch, workspacechanges]
+import merenda/services/filesystem/listings
+import kosmo/services/filesystem/[workspacefiles, workspacewatch, workspacechanges]
 
 privateAccess(WorkspaceFiles)
 privateAccess(WorkspaceWatch)

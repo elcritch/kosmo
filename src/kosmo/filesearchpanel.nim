@@ -10,7 +10,7 @@ import
     accessibility, app, containers, controls, core, responder, text, view, viewgeometry
   ]
 import ./filetree
-import merenda/services/filesystem/[filesearch, workspacefiles]
+import kosmo/services/filesystem/[filesearch, workspacefiles]
 
 const
   DefaultKosmoSearchResultsPerFile* = 30

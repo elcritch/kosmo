@@ -7,7 +7,7 @@ import sigils/smartptrs
 import merenda/nimkit
 import merenda/nimkit/[core as nimkitSelectors, mainthread, viewgeometry]
 import merenda/foundation/[backgroundworkers, backrefs]
-import merenda/services/git/processes
+import kosmo/services/git/processes
 import merenda/services/backgroundprocesses
 import ./[projecttabs, readerpresentation]
 import ./themetargets

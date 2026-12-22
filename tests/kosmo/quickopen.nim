@@ -5,7 +5,7 @@ import figdraw
 import merenda/nimkit
 import kosmo
 from pkg/kosmo/scrolling import KosmoControlScrollMultiplier
-import merenda/services/filesystem/workspacefiles
+import kosmo/services/filesystem/workspacefiles
 import fixtures/ui
 
 type MeasuringQuickOpenCell = ref object of TextFieldCell

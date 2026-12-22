@@ -9,7 +9,7 @@ import merenda/foundation/backrefs
 import merenda/nimkit
 import merenda/nimkit/viewgeometry
 import ./scrolling
-import merenda/services/filesystem/workspacefiles
+import kosmo/services/filesystem/workspacefiles
 import ./shortcutpresentation
 import ./shortcuts
 import merenda/services/[fuzzymatch, textsearch]

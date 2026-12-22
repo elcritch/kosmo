@@ -10,8 +10,9 @@ import merenda/foundation/[backrefs, urls]
 import merenda/nimkit
 import merenda/nimkit/[core as nimkitSelectors, mainthread, viewgeometry]
 from merenda/nimkit/text/textruneutils import utf8RunesForText
-import merenda/services/filesystem/[filesearch, listings, workspacefiles]
-import merenda/services/git/status as gitstatus
+import merenda/services/filesystem/listings
+import kosmo/services/filesystem/[filesearch, workspacefiles]
+import kosmo/services/git/status as gitstatus
 when defined(posix):
   import kosmo/services/remote/sshconfig
 import

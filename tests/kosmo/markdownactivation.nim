@@ -23,6 +23,32 @@ proc reselectPreview(spy: PreviewReselection) {.slot.} =
       spy.selected = spy.frontend.documentTabs.selectedIdentifier == spy.identifier
 
 suite "Kosmo Markdown activation":
+  test "Markdown toolbar centers buttons at the standard toolbar height":
+    let
+      root = createTempDir("kosmo-markdown-toolbar-height-", "")
+      path = root / "preview.md"
+      frontend = newKosmoApplication(
+        newApplication("Markdown toolbar height"), monitorsGitStatus = false
+      )
+    defer:
+      frontend.close()
+      removeDir(root)
+    writeFile(path, "# Preview\n")
+    frontend.window.setContentView(frontend.contentView)
+    require frontend.openPath(path)
+    frontend.contentView.layoutSubtreeIfNeeded()
+
+    let controls = frontend.editorPane.markdownControls
+    require not controls.hidden
+    let center = controls.pointToWindow(initPoint(0, controls.bounds().size.height / 2))
+    for button in [
+      controls.modeButton, controls.colorModeButton, controls.decreaseFontButton,
+      controls.increaseFontButton,
+    ]:
+      let height = button.frame().size.height
+      check abs(height - 28.0'f32) < 0.01'f32
+      check abs(button.pointToWindow(initPoint(0, height / 2)).y - center.y) < 0.01'f32
+
   test "clicking Markdown web links opens them through the system workspace":
     let
       root = createTempDir("kosmo-markdown-links-", "")

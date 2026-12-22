@@ -10,7 +10,7 @@ when defined(macosx):
   import merenda/nimkit
   import merenda/nimkit/app/windows as nimkitWindows
   import pkg/kosmo/filetree
-  import merenda/services/filesystem/workspacefiles
+  import kosmo/services/filesystem/workspacefiles
 
   proc orderedWindows(app: NSApplication): NSArray[NSWindow] {.objc: "orderedWindows".}
   proc isVisible(window: NSWindow): BOOL {.objc: "isVisible".}
