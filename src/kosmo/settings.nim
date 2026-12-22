@@ -1192,8 +1192,9 @@ proc addTextThemeControls(settings: KosmoSettingsWindow, themesPage: nimkit.Stac
   ):
     source.restoreDefaults(source.appearance)
   actions.spacing = 8
+  actions.alignment = nimkit.svaCenter
+  actions.distribution = nimkit.svdNatural
   actions.addArrangedSubview(customize, source.restore)
-  actions.addFlexibleSpacer()
   section.alignment = nimkit.svaFill
   section.spacing = 8
   section.addArrangedSubview(
@@ -1201,8 +1202,12 @@ proc addTextThemeControls(settings: KosmoSettingsWindow, themesPage: nimkit.Stac
   )
   for item in settings.xInterfaceSettings.tabViewItems():
     if item.identifier == KosmoAppearanceSettingsTabIdentifier:
-      let page = nimkit.StackView(item.view())
-      page.insertArrangedSubview(section, page.arrangedSubviews().high)
+      let
+        page = nimkit.StackView(item.view())
+        spacerIndex = page.arrangedSubviews().high
+        spacer = page.arrangedSubviews()[spacerIndex]
+      page.insertArrangedSubview(section, spacerIndex)
+      page.fillAvailableSpace(spacer)
 
 proc newKosmoSettingsWindow*(
     nimdexCommand = "",
@@ -1695,6 +1700,7 @@ proc newKosmoSettingsWindow*(
   themeButtons.addArrangedSubview(
     selectAllThemes, selectRichTextThemes, resetThemes, themeSelectionStatus
   )
+  themeButtons.fillAvailableWidth(themeSelectionStatus)
   moeThemesSource.preferences = textThemePreferences
   moeThemesSource.preferencesHandler = textThemeHandler
   moeThemesSource.appearance =
@@ -1757,7 +1763,9 @@ proc newKosmoSettingsWindow*(
   vscodeGrammarSearchControls.addArrangedSubview(vscodeGrammarSearchButton)
   grammarInstallerButtons.spacing = 8
   grammarInstallerButtons.alignment = nimkit.svaCenter
-  grammarInstallerButtons.addFlexibleSpacer()
+  grammarInstallerButtons.fillAvailableWidth(
+    nimkit.newFlexibleSpacer(nimkit.laHorizontal)
+  )
   grammarInstallerButtons.addArrangedSubview(
     vscodeGrammarInstallButton, grammarInstallerDone
   )
@@ -1792,7 +1800,7 @@ proc newKosmoSettingsWindow*(
   textMateGrammarsPage.stack.fillAvailableSpace(textMateGrammarsTable)
   let grammarActions = nimkit.newStackView(nimkit.laHorizontal)
   grammarActions.alignment = nimkit.svaCenter
-  grammarActions.addFlexibleSpacer()
+  grammarActions.fillAvailableWidth(nimkit.newFlexibleSpacer(nimkit.laHorizontal))
   grammarActions.addArrangedSubview(installMoreGrammars)
   textMateGrammarsPage.stack.addArrangedSubview(grammarActions)
 
@@ -1828,6 +1836,7 @@ proc newKosmoSettingsWindow*(
   nimdexForm.addRow(nimkit.newFormLabel("Daemon address"), nimdexAddress)
   nimdexButtons.spacing = 8.0
   nimdexButtons.alignment = nimkit.svaCenter
+  nimdexButtons.distribution = nimkit.svdNatural
   nimdexButtons.addArrangedSubview(nimdexConnect, nimdexDisconnect)
   nimdexConnect.target = nimkit.newActionTarget(
     nimkit.actionSelector(sig"kosmo.nimdex.connect"), settings

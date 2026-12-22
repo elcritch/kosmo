@@ -11,6 +11,14 @@ proc renderedText(node: Fig): string =
   for glyphIndex in 0 ..< node.textLayout.glyphCount():
     result.add node.textLayout.displayRune(glyphIndex)
 
+proc checkNaturalButtonSize(button: View) =
+  require button of Button
+  let
+    actual = button.frame().size
+    natural = button.fittingSize()
+  check abs(actual.width - natural.width) < 0.1'f32
+  check abs(actual.height - natural.height) < 0.1'f32
+
 template checkVisibleText(view: View, expected: openArray[string]) =
   block:
     let renders = buildRenders(view)
@@ -257,6 +265,11 @@ suite "Kosmo settings layout":
       settings.contentView().checkVisibleText(
         ["Select all", "Select rich text", "Reset"]
       )
+      for identifier in [
+        KosmoSelectAllThemesIdentifier, KosmoSelectRichTextThemesIdentifier,
+        KosmoResetThemesIdentifier,
+      ]:
+        settings.contentView().viewWithIdentifier(identifier).checkNaturalButtonSize()
     window.frame = rect(180, 160, 760, 420)
     discard window.buildRenders()
     let targets = settings.contentView().viewWithIdentifier(KosmoThemeTargetIdentifier)
@@ -268,7 +281,32 @@ suite "Kosmo settings layout":
     let preview = themes.columnWithIdentifier(KosmoMoeThemePreviewColumnIdentifier)
     check themes.tableHeaderColumnRect(preview).maxX <= themes.bounds().size.width
 
-  test "Nimdex action buttons retain their control height when resized":
+  test "Appearance action buttons keep their natural size when resized":
+    let settings =
+      newKosmoSettingsWindow(interfaceAppearance = initAppearance(initDarkBSDTheme()))
+    let window = settings.window()
+    defer:
+      settings.close()
+      window.close()
+    let content = settings.contentView()
+    window.setContentView(content)
+    let tabs = TabView(content.viewWithIdentifier(KosmoSettingsTabsIdentifier))
+    require tabs.selectPage(KosmoAppearanceSettingsTabIdentifier)
+    let customize = content.viewWithIdentifier(KosmoCustomizeThemesIdentifier)
+    let restore = content.viewWithIdentifier(KosmoRestoreThemesIdentifier)
+    require customize of Button
+    require restore of Button
+
+    let minimum = window.contentMinSize()
+    for extra in [0.0'f32, 180.0'f32, 320.0'f32, 0.0'f32]:
+      window.frame = rect(180, 160, minimum.width + extra, minimum.height + extra)
+      content.layoutSubtreeIfNeeded()
+      for button in [customize, restore]:
+        button.checkVisibleIn(content)
+        button.checkNaturalButtonSize()
+      check customize.frame().maxX <= restore.frame().minX
+
+  test "Nimdex action buttons keep their natural size when resized":
     let settings = newKosmoSettingsWindow()
     defer:
       settings.window().close()
@@ -295,10 +333,8 @@ suite "Kosmo settings layout":
       autoStart.checkVisibleIn(settings.contentView())
       connect.checkVisibleIn(settings.contentView())
       disconnect.checkVisibleIn(settings.contentView())
-      check connect.frame().size.height <= 36.0'f32
-      check disconnect.frame().size.height <= 36.0'f32
-      check connect.frame().size.height > 0
-      check disconnect.frame().size.height > 0
+      connect.checkNaturalButtonSize()
+      disconnect.checkNaturalButtonSize()
 
   test "minimum window size keeps fixed page content at natural height":
     let settings = newKosmoSettingsWindow()
@@ -370,6 +406,7 @@ suite "Kosmo settings layout":
       settings.contentView().viewWithIdentifier(KosmoInstallMoreGrammarsIdentifier)
     )
     require not installMore.isNil
+    installMore.checkNaturalButtonSize()
     require installMore.sendAction()
     let sheet = window.attachedSheet()
     require not sheet.isNil
@@ -399,6 +436,8 @@ suite "Kosmo settings layout":
         KosmoVscodeGrammarInstallButtonIdentifier, KosmoGrammarInstallerDoneIdentifier,
       ]:
         content.viewWithIdentifier(identifier).checkVisibleIn(content)
+      install.checkNaturalButtonSize()
+      done.checkNaturalButtonSize()
     require done.sendAction()
     check window.attachedSheet().isNil
     check app.modalSession().isNil
