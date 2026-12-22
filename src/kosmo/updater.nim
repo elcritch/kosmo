@@ -1,7 +1,7 @@
 ## Background release checks and deferred updates for installer-managed Kosmo builds.
 
 import std/[atomics, json, os, osproc, strtabs, strutils, tempfiles]
-import threading/smartptrs
+import sigils/smartptrs
 
 import sigils/[core, threadProxies, threads]
 import merenda/foundation/backgroundworkers

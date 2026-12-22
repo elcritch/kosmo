@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The second architecture reads layout probes from the native archive.
+# Build and package the native Mac architecture, then cross-compile the other.
 set -euo pipefail
 
 native_arch=$(uname -m)
 case "$native_arch" in
-  arm64) native_cpu=arm64; other_arch=x86_64 ;;
-  x86_64) native_cpu=amd64; other_arch=arm64 ;;
+  arm64) other_arch=x86_64 ;;
+  x86_64) other_arch=arm64 ;;
   *) echo "Unsupported macOS architecture: $native_arch" >&2; exit 1 ;;
 esac
 case ${1:?expected native or cross} in
@@ -13,7 +13,6 @@ case ${1:?expected native or cross} in
   cross)
     arch="$other_arch"
     export MERENDA_MACOS_ARCH="$arch"
-    export MERENDA_LAYOUT_LIBRARY="$RUNNER_TEMP/kosmo-macos-$native_cpu/libmerenda_nimkit.dylib"
     ;;
   *) echo "Unknown Mac build: $1" >&2; exit 1 ;;
 esac

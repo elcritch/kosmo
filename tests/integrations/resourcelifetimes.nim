@@ -1,7 +1,7 @@
 ## Repeated workspace and terminal lifetimes, including worker and native handles.
 import std/[atomics, monotimes, os, strutils, tempfiles, times, unittest]
 import sigils/[core, threadProxies, threads]
-import threading/smartptrs
+import sigils/smartptrs
 import merenda/nimkit
 import merenda/nimkit/app/diagnostics
 import merenda/foundation/backgroundworkers

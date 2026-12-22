@@ -9,7 +9,7 @@ on:
       version:
         description: Version embedded in manual-build binaries
         required: false
-        default: 1.0.0
+        default: 1.0.1
         type: string
       macos_runner:
         description: macOS runner for both Mac archives
@@ -49,7 +49,7 @@ permissions:
 
 env:
   NIM_VERSION: 2.4.4
-  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.0.0' }}
+  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.0.1' }}
 
 # Supersede earlier pull request runs while letting release builds finish.
 concurrency:
@@ -115,7 +115,7 @@ jobs:
       - name: Install dependencies
         run: atlas install -tuk
 
-      - name: Build NimKit
+      - name: Fetch prebuilt NimKit
         run: bash .github/scripts/build-release-apps.sh nimkit
 
       - name: Build Kosmo
@@ -185,7 +185,7 @@ jobs:
             atlas install -tuk
             bash .github/scripts/setup-freebsd-nim.sh
 
-      - name: Build NimKit
+      - name: Fetch prebuilt NimKit
         shell: freebsd {0}
         run: bash .github/scripts/build-release-apps.sh nimkit
 
@@ -306,7 +306,7 @@ jobs:
           echo "KOSMO_SIGNING_IDENTITY=$signing_identity" >> "$GITHUB_ENV"
           echo "KOSMO_SIGNING_KEYCHAIN=$keychain_path" >> "$GITHUB_ENV"
 
-      - name: Build NimKit (native)
+      - name: Fetch NimKit (native)
         run: bash .github/scripts/build-macos.sh native nimkit
 
       - name: Build Kosmo (native)
@@ -315,7 +315,7 @@ jobs:
       - name: Sign and package macOS apps (native)
         run: bash .github/scripts/build-macos.sh native package
 
-      - name: Build NimKit (cross)
+      - name: Fetch NimKit (cross)
         run: bash .github/scripts/build-macos.sh cross nimkit
 
       - name: Build Kosmo (cross)
@@ -368,6 +368,34 @@ jobs:
         if: always() && env.KOSMO_SIGNING_KEYCHAIN != ''
         run: security delete-keychain "$KOSMO_SIGNING_KEYCHAIN"
 
+  verify-macos:
+    name: Verify release archive on macOS (${{ matrix.arch }})
+    needs: build-macos
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: amd64
+            runner: macos-15-intel
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kosmo-macos-${{ matrix.arch }}
+          path: archives
+
+      - name: Start Kosmo from the extracted archive
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          ditto -x -k "archives/kosmo-macos-$ARCH.zip" "$RUNNER_TEMP/kosmo"
+          kosmo="$RUNNER_TEMP/kosmo/Kosmo.app/Contents/MacOS/kosmo"
+          test "$("$kosmo" --version)" = "${KOSMO_RELEASE_VERSION#v}"
+          "$kosmo" --help
+
   build-windows:
     name: build-windows (amd64)
     runs-on: ubuntu-24.04
@@ -406,7 +434,7 @@ jobs:
       - name: Install dependencies
         run: atlas install -tuk
 
-      - name: Build NimKit
+      - name: Fetch prebuilt NimKit
         run: bash .github/scripts/build-release-apps.sh nimkit
 
       - name: Build Kosmo
@@ -508,7 +536,7 @@ jobs:
     needs:
       - build-linux
       - build-freebsd
-      - build-macos
+      - verify-macos
     runs-on: ubuntu-24.04
     permissions:
       contents: write
