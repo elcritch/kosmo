@@ -42,7 +42,25 @@ jobs:
 
       - name: Install tmux on macOS
         if: runner.os == 'macOS'
-        run: command -v tmux || brew install tmux
+        run: |
+          # Homebrew no longer provides Intel bottles for these dependencies.
+          version=3.8a
+          arch=$(uname -m)
+          case "$arch" in
+            arm64) checksum=548ea629c0439c44d8fdae413af509aa26e1ede9fc579fd9bdd731ef7d918aa9 ;;
+            x86_64) checksum=d672f75b75151c27554ba0bd2ed18077db3d4117546381ec38ae5e669b2a2aba ;;
+            *) echo "Unsupported macOS architecture: $arch" >&2; exit 1 ;;
+          esac
+          bin_dir="$RUNNER_TEMP/tmux-bin"
+          mkdir -p "$bin_dir"
+          cd "$bin_dir"
+          archive="tmux-$version-macos-$arch.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            "https://github.com/tmux/tmux-builds/releases/download/v$version/$archive"
+          printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c -
+          tar -xzf "$archive" tmux
+          ./tmux -V
+          echo "$bin_dir" >> "$GITHUB_PATH"
 
       - name: Install Atlas dependencies
         run: atlas install -tuk
