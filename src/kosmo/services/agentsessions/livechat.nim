@@ -91,7 +91,9 @@ type
     proxy: CodexProxy
     turnId, steer, steerId, lastClaudeId: string
     interruptId: string
-    interruptConfirmed, interruptedResult, idleClaude, claudeBackgroundTasks: bool
+    interruptConfirmed, interruptedResult, idleClaude: bool
+    claudeTasks: Table[string, string]
+      ## Live background task IDs and their current run IDs.
     claudeStreaming, steerQueued: bool
     deadline: MonoTime
     promptNumber, steerRequest: int
@@ -270,7 +272,7 @@ func backgroundWork(turn: LiveTurn): string =
   of apClaude:
     if turn.claudeTurnOpen:
       "Working"
-    elif turn.claudeBackgroundTasks:
+    elif turn.claudeTasks.len > 0:
       "Background tasks running"
     else:
       ""
@@ -278,6 +280,8 @@ func backgroundWork(turn: LiveTurn): string =
 proc start(turn: var LiveTurn, request: ChatRequest, sharedServer = false) =
   var
     child: ChatChild
+    claudeTasks: Table[string, string]
+    line: string
     helpers, commands: HashSet[string]
     approvals: seq[PendingApproval]
   # Claude's model, effort, and permissions are set by its launch arguments.
@@ -292,11 +296,15 @@ proc start(turn: var LiveTurn, request: ChatRequest, sharedServer = false) =
     )
   if reuse:
     child = move turn.child
+    claudeTasks = move turn.claudeTasks
+    line = move turn.line
     helpers = move turn.helpers
     commands = move turn.commands
     approvals = move turn.approvals # Background requests, such as a subagent's.
   turn = LiveTurn(
     claudeStreaming: reuse and turn.claudeStreaming,
+    claudeTasks: move claudeTasks,
+    line: move line,
     child: move child,
     provider: request.provider,
     request: request,
@@ -998,6 +1006,28 @@ proc answerApproval(turn: var LiveTurn, id: string, decision: AgentApprovalDecis
     )
     turn.send %*{"id": pending.requestId, "result": {"decision": answer}}
 
+proc trackClaudeTasks(turn: var LiveTurn, event: JsonNode) =
+  # A snapshot replaces the full set. Follow individual events as well for
+  # clients that don't send snapshots. A resumed task can reuse its ID.
+  case event{"subtype"}.getStr()
+  of "background_tasks_changed":
+    turn.claudeTasks.clear()
+    for task in event{"tasks"}.arrayItems():
+      turn.claudeTasks[task{"task_id"}.getStr()] = task{"run_id"}.getStr()
+  of "task_started":
+    let id = event{"task_id"}.getStr()
+    if id.len > 0 and event{"is_backgrounded"}.getBool():
+      turn.claudeTasks[id] = event{"run_id"}.getStr()
+  of "task_notification":
+    let
+      id = event{"task_id"}.getStr()
+      run = event{"run_id"}.getStr()
+      current = turn.claudeTasks.getOrDefault(id)
+    if run.len == 0 or current.len == 0 or current == run:
+      turn.claudeTasks.del(id)
+  else:
+    discard
+
 proc claudeEvent(turn: var LiveTurn, event: JsonNode) =
   let kind = event{"type"}.getStr()
   if kind == "rate_limit_event":
@@ -1023,12 +1053,11 @@ proc claudeEvent(turn: var LiveTurn, event: JsonNode) =
     return
   else:
     discard
-  if turn.background:
+  if kind == "system":
+    turn.trackClaudeTasks(event)
+  if turn.background or turn.update.done:
     # The transcript shows anything Claude does after the turn's result.
     case kind
-    of "system":
-      if event{"subtype"}.getStr() == "background_tasks_changed":
-        turn.claudeBackgroundTasks = event{"tasks"}.getElems().len > 0
     of "assistant", "stream_event":
       turn.claudeTurnOpen = true
     of "result":
@@ -1066,18 +1095,13 @@ proc claudeEvent(turn: var LiveTurn, event: JsonNode) =
     turn.acceptSteer()
   case kind
   of "system":
-    case event{"subtype"}.getStr()
-    of "init":
+    if event{"subtype"}.getStr() == "init":
       # Current streaming clients advertise capabilities and accept more
       # input after a result. Older one-shot wrappers may exit immediately.
       if event.hasKey("capabilities"):
         turn.claudeStreaming = true
       turn.update.settings.model = event{"model"}.getStr()
       turn.update.settings.effort = turn.request.settings.effort
-    of "background_tasks_changed":
-      turn.claudeBackgroundTasks = event{"tasks"}.getElems().len > 0
-    else:
-      discard
   of "stream_event":
     let inner = event{"event"}
     case inner{"type"}.getStr()
@@ -1177,12 +1201,15 @@ proc drain(turn: var LiveTurn): bool =
     for i in 0 ..< count:
       if buffer[i] == '\n':
         turn.consumeLine()
-        if turn.update.done or turn.retry:
+        # Claude can batch task changes after the result in the same read.
+        if (turn.update.done and turn.provider != apClaude) or turn.retry:
           return true
       else:
         if turn.line.len >= MaxChatEvent:
           raise newException(IOError, "Chat event exceeds 16 MiB")
         turn.line.add buffer[i]
+    if turn.update.done:
+      return true
 
 proc pump(turn: var LiveTurn) =
   if turn.child.process.isNil:
@@ -1212,7 +1239,7 @@ proc pump(turn: var LiveTurn) =
       turn.helpers.clear()
       turn.commands.clear()
       turn.adoptedTurn = ""
-      turn.claudeBackgroundTasks = false
+      turn.claudeTasks.clear()
       turn.claudeTurnOpen = false
       if turn.controlId != 0:
         turn.finishControl("The client exited before confirming the request.")
@@ -1391,7 +1418,7 @@ proc advance*(turn: var LiveTurn, request: ChatRequest): ChatUpdate =
       (turn.interruptConfirmed and turn.interruptedResult) or
       (turn.claudeStreaming and not result.stopped and not turn.stopping)
     ) and result.error.len == 0 and result.sessionId.len > 0 and turn.steer.len == 0 and
-        not turn.claudeBackgroundTasks and turn.input.len == 0 and
+        turn.claudeTasks.len == 0 and turn.input.len == 0 and
         turn.child.process.running():
       turn.idleClaude = true
     else:

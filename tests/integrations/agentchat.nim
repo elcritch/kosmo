@@ -995,6 +995,32 @@ suite "Kosmo live chat":
       check "First paragraph, complete." in text
       check panel.session.prompts[^1].items.len == 2
 
+  test "Claude keeps a background subagent through a follow-up until it finishes":
+    withLocalClients:
+      panel.startNewChat(apClaude)
+      panel.composer.stringValue = "spawn Claude helper"
+      require panel.sendMessage()
+      require panel.waitUntil(
+        proc(): bool =
+          not panel.sending
+      )
+      require panel.backgroundWork == "Background tasks running"
+      panel.composer.stringValue = "again"
+      require panel.sendMessage()
+      require panel.waitUntil(
+        proc(): bool =
+          not panel.sending
+      )
+      check "Still here" in panel.markdownView.markdown()
+      require panel.backgroundWork == "Background tasks running"
+      check panel.chatList.hasWorkingRows()
+      writeFile(project / "helper-finish", "")
+      require panel.waitUntil(
+        proc(): bool =
+          panel.backgroundWork.len == 0
+      )
+      writeFile(project / "agent-finish", "")
+
   test "Claude reuses a streaming client after success and relaunches in another cwd":
     withLocalClients:
       panel.startNewChat(apClaude)

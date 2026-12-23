@@ -538,6 +538,36 @@ if paramCount() >= 1 and paramStr(1) in ["app-server", "-p"] and
       }
     )
   stdout.flushFile()
+  if prompt == "spawn Claude helper":
+    send(
+      %*{
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks":
+          [{"task_id": "helper", "run_id": "current", "task_type": "local_agent"}],
+      }
+    )
+    send(%*{"type": "result", "subtype": "success"})
+    let next = readMessage(false)
+    doAssert next{"message", "content"}.getStr() == "again"
+    # No new snapshot when membership hasn't changed. A delayed notification
+    # from a previous run of the same agent must not end the current one.
+    template completed(run: string): JsonNode =
+      %*{
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "helper",
+        "run_id": run,
+        "status": "completed",
+      }
+
+    send(completed("previous"))
+    send(%*{"type": "result", "subtype": "success", "result": "Still here"})
+    waitForFile("helper-finish")
+    send(completed("current"))
+    # Stay alive so the test observes the notification, not a process exit.
+    waitForFile("agent-finish")
+    quit(0)
   if prompt == "keep streaming":
     send(
       %*{
