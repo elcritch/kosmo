@@ -1,5 +1,18 @@
 # Changes
 
+## 1.2.0
+
+- Claude Code shows five-hour and weekly account usage when available.
+- Steering uses the Claude ACP adapter's live steering request when supported.
+  Native Claude Code shows when it has queued a follow-up.
+- Active chats check for replies more often. Compatible Claude Code chats
+  keep the client ready for the next message.
+- The session menu identifies SSH hosts and lets you change a new or idle
+  chat's working directory. Update `kosmo-remote` to use this over SSH.
+- The editor shows pending Vim keys and clickable fold arrows. Moe's
+  `:picker grep_string` opens Find in Files. Unchanged grid cells skip redraw
+  in the native view.
+
 ## 1.1.0
 
 - Git services, workspace discovery, and project file search now live in Kosmo.
