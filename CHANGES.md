@@ -2,6 +2,8 @@
 
 ## 1.2.1
 
+- In Git Diff, choose Root and ^ on the same branch to see all its committed
+  changes. ^ now selects the tip and ^1 selects the previous commit.
 - Keep Claude Code background subagents active across follow-up messages.
   Update `kosmo-remote` on SSH hosts to get the same fix there.
 - Request background windows for native tests when Merenda supports it.

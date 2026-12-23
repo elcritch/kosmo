@@ -42,14 +42,14 @@ const
   GitDiffFromRevisionIdentifierPrefix = "kosmo.gitDiff.from."
   GitDiffToRevisionIdentifierPrefix = "kosmo.gitDiff.to."
   GitDiffWorkingTreeSymbol = "^*"
-  GitDiffParentCommitTitle = "Parent"
-  GitDiffParentCommitSuffix = "~parent" ## Resolved by Kosmo before running a diff.
+  GitDiffRootTitle = "Root"
+  GitDiffRootSuffix = "~root" ## Resolved by Kosmo before running a diff.
   GitDiffHistoryChoices = [
-    (title: "-", suffix: ""),
-    (title: "^", suffix: "^"),
+    (title: "^", suffix: ""),
+    (title: "^1", suffix: "^"),
     (title: "^2", suffix: "~2"),
     (title: "^3", suffix: "~3"),
-    (title: GitDiffParentCommitTitle, suffix: GitDiffParentCommitSuffix),
+    (title: GitDiffRootTitle, suffix: GitDiffRootSuffix),
   ]
 
 proc gitDiffTabIdentifier*(rootPath: string): string =
@@ -430,7 +430,7 @@ proc defaultComparisonBranch(root: string, control: SharedPtr[GitDiffControl]): 
     if separator > 0:
       names.add line[0 ..< separator]
   for name in ["main", "master", "trunk"]:
-    for prefix in ["refs/heads/", "refs/remotes/origin/"]:
+    for prefix in ["refs/remotes/origin/", "refs/heads/"]:
       let candidate = prefix & name
       if candidate in names:
         return candidate
@@ -447,13 +447,50 @@ proc resolveDiffCommit(
     result.error =
       "Could not resolve Git revision " & revision & ".\n" & response.output.strip()
 
+proc recordedBranchRoot(
+    root, branch, tip: string, control: SharedPtr[GitDiffControl]
+): string =
+  # A local branch can start on another topic branch, far ahead of main.
+  # Only trust an actual creation entry, never the oldest surviving commit.
+  const
+    prefix = "refs/heads/"
+    created = "branch: Created from "
+  if not branch.startsWith(prefix):
+    return
+  let entry = executeGit(
+    root,
+    [
+      "reflog",
+      "show",
+      "-1",
+      "--grep-reflog=^" & created,
+      "--format=%H%x09%gs",
+      branch,
+      "--",
+    ],
+    control,
+  )
+  if entry.code != 0:
+    return
+  let fields = entry.output.strip().split('\t', maxsplit = 1)
+  if fields.len != 2 or not fields[1].startsWith(created):
+    return
+  let
+    source = fields[1][created.len .. ^1]
+    name = branch[prefix.len .. ^1]
+  # Checking out an existing remote branch records its tip, not its root.
+  if source in ["origin/" & name, "refs/remotes/origin/" & name]:
+    return
+  if executeGit(root, ["merge-base", "--is-ancestor", fields[0], tip], control).code == 0:
+    result = fields[0]
+
 proc resolveDiffEndpoint(
     snapshot: GitDiffSnapshot,
     revision, defaultBranch: string,
     control: SharedPtr[GitDiffControl],
 ): tuple[commit, error: string] =
   let (base, suffix) = revision.splitHistoryRevision()
-  if suffix != GitDiffParentCommitSuffix:
+  if suffix != GitDiffRootSuffix:
     return resolveDiffCommit(snapshot.rootPath, revision, control)
   let tip = resolveDiffCommit(snapshot.rootPath, base, control)
   if tip.error.len > 0:
@@ -465,10 +502,17 @@ proc resolveDiffEndpoint(
       "refs/heads/" & defaultBranch[remotePrefix.len .. ^1]
     else:
       defaultBranch
-  if defaultBranch.len == 0:
-    return ("", branch & " has no parent commit without a default branch.")
   if branch in [defaultBranch, localDefault]:
-    return ("", branch & " is the default branch, so it has no parent commit.")
+    return ("", branch & " is the default branch, so it has no branch root.")
+  let recorded = recordedBranchRoot(snapshot.rootPath, branch, tip.commit, control)
+  if recorded.len > 0:
+    return (recorded, "")
+  if defaultBranch.len == 0:
+    return (
+      "",
+      "Cannot find the root of " & branch &
+        " without a recorded start or default branch.",
+    )
   # Counting the first-parent range keeps command output bounded on long histories.
   let count = executeGit(
     snapshot.rootPath,
@@ -712,8 +756,8 @@ proc readGitDiff(
         result.errorMessage = "Select both Git revisions for comparison."
         return
       let defaultBranch =
-        if comparison.fromRevision.endsWith(GitDiffParentCommitSuffix) or
-            comparison.toRevision.endsWith(GitDiffParentCommitSuffix):
+        if comparison.fromRevision.endsWith(GitDiffRootSuffix) or
+            comparison.toRevision.endsWith(GitDiffRootSuffix):
           defaultComparisonBranch(result.rootPath, control)
         else:
           ""
@@ -1457,8 +1501,7 @@ proc newGitDiffHistoryMenuItem(
     workingTree = false,
 ): nimkit.MenuItem =
   let action = nimkit.actionSelector(sig"kosmo.selectGitDiffHistory")
-  let caption = (if suffix == GitDiffParentCommitSuffix: "Parent commit" else: title)
-  result = nimkit.newMenuItem(caption, action)
+  result = nimkit.newMenuItem(title, action)
   result.identifier =
     (
       if side == gdrsFrom: GitDiffFromRevisionIdentifierPrefix
@@ -1512,10 +1555,11 @@ proc syncHistoryControl(
     discard menu.add(item)
     button.enabled = true
     button.toolTip =
-      "Select a commit offset, the branch's parent commit, or the working tree (^*)"
+      "Compare up to the branch tip (^), an earlier commit (^1–^3), the branch root, or the working tree (^*)"
   else:
     button.enabled = enabled
-    button.toolTip = "Select a commit offset or the commit the branch started from"
+    button.toolTip =
+      "Start at the branch root, the tip (^), or an earlier commit (^1–^3)"
 
 proc revisionTitle(panel: KosmoGitDiffPanel, revision: string): string =
   if panel.comparison.pullRequestRepository.len > 0:
@@ -1523,9 +1567,8 @@ proc revisionTitle(panel: KosmoGitDiffPanel, revision: string): string =
       return panel.comparison.pullRequestBaseBranch
     if revision == panel.comparison.toRevision:
       return panel.comparison.pullRequestHeadBranch
-  if revision.endsWith(GitDiffParentCommitSuffix):
-    return
-      panel.revisionTitle(revision.splitHistoryRevision().base) & " (parent commit)"
+  if revision.endsWith(GitDiffRootSuffix):
+    return panel.revisionTitle(revision.splitHistoryRevision().base) & " (root)"
   for choice in panel.snapshot.revisions:
     if choice.revision == revision:
       return choice.title
@@ -3695,7 +3738,7 @@ proc newKosmoGitDiffPanel(
     fromRevisionButton:
       nimkit.newPopupMenuButton("HEAD", nimkit.newMenu("From Revision")),
     toRevisionButton: nimkit.newPopupMenuButton("HEAD", nimkit.newMenu("To Revision")),
-    fromHistoryButton: nimkit.newPopupMenuButton("-", nimkit.newMenu("From History")),
+    fromHistoryButton: nimkit.newPopupMenuButton("^", nimkit.newMenu("From History")),
     toHistoryButton: nimkit.newPopupMenuButton(
       GitDiffWorkingTreeSymbol, nimkit.newMenu("To Revision State")
     ),

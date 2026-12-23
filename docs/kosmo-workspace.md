@@ -179,11 +179,22 @@ Document tab headers update their scroll range during pane layout. Resizing
 keeps the selected tab visible and clears stale offsets when all tabs fit.
 Layout passes at the same width preserve deliberate horizontal scrolling.
 
-The Git diff comparison toolbar pairs each branch selector with a revision-state
-menu. `-` selects the branch tip; `^`, `^2`, and `^3` select first-parent ancestors.
-The ending menu also offers `^* Working Tree`, shown as `^*` on the button. Working
-Tree follows the checked-out branch; selecting another branch switches the ending
-state to its tip. Selecting `^* Working Tree` restores the checked-out branch.
+To review all committed changes on the current branch, select that branch
+on both sides of the Git diff toolbar. Choose **Root** on the left and **^**
+on the right. The diff includes the first and latest commits and excludes
+uncommitted edits. Choose **^* Working Tree** on the right to include those
+edits too.
+
+**Root** uses the starting commit recorded in the branch's local reflog,
+including when you branched from another feature branch. If that record is
+unavailable, Kosmo follows the first-parent history back to a commit shared
+with the default branch. It prefers the locally cached `origin/main` over
+`main` when both exist. Kosmo does not fetch when you open the diff.
+
+In the toolbar, **^** means the branch tip. **^1**, **^2**, and **^3** go
+back one, two, or three commits along the first-parent history. **^*** follows
+the checked-out branch. Selecting another branch while viewing the working
+tree switches the ending revision to that branch's tip.
 
 The Git diff panel first prepares sections near the viewport. Once loaded, an
 expanded section keeps its text view, selection, highlighting, and layout as it

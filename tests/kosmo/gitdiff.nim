@@ -1375,7 +1375,7 @@ suite "Kosmo Git diff":
     require panel.waitForDiff()
     check panel.fromRevisionButton.title == "feature"
     check panel.toRevisionButton.title == "feature"
-    check panel.fromHistoryButton.title == "-"
+    check panel.fromHistoryButton.title == "^"
     check panel.toHistoryButton.title == "^*"
     check panel.toHistoryButton.enabled
     check panel.toHistoryButton.menu().len == 6
@@ -1392,7 +1392,7 @@ suite "Kosmo Git diff":
     check panel.snapshot.comparison.toWorkingTree or
       panel.snapshot.comparison.kind == gdckWorkingTree
     check panel.fromHistoryButton.menu().len == 5
-    for index, title in ["-", "^", "^2", "^3", "Parent commit"]:
+    for index, title in ["^", "^1", "^2", "^3", "Root"]:
       check panel.fromHistoryButton.menu()[index].title == title
     check not panel.fromRevisionButton.hidden
     check not panel.toRevisionButton.hidden
@@ -1418,7 +1418,7 @@ suite "Kosmo Git diff":
     check otherItem.perform(window)
     require panel.waitForDiff()
     check panel.toRevisionButton.title == "other"
-    check panel.toHistoryButton.title == "-"
+    check panel.toHistoryButton.title == "^"
     check panel.toHistoryButton.enabled
     check not panel.snapshot.comparison.toWorkingTree
     require panel.snapshot.files.len == 1
@@ -1446,23 +1446,23 @@ suite "Kosmo Git diff":
     check "+working" in panel.snapshot.files[0].patch
     check panel.toRevisionButton.menu()["kosmo.gitDiff.to.refs/heads/feature"].state ==
       bsOn
-    let tip = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.-"]
+    let tip = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^"]
     require not tip.isNil
     require tip.perform(window)
     require panel.waitForDiff()
     check not panel.snapshot.comparison.toWorkingTree
     check panel.snapshot.comparison.toRevision == "HEAD"
-    check panel.toHistoryButton.title == "-"
+    check panel.toHistoryButton.title == "^"
     check panel.snapshot.files.len == 0
     let tree = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^*"]
     require tree.perform(window)
     require panel.waitForDiff()
-    let parent = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^"]
+    let parent = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^1"]
     require parent.perform(window)
     require panel.waitForDiff()
     check panel.snapshot.comparison.toRevision == "HEAD^"
     check not panel.snapshot.comparison.toWorkingTree
-    check panel.toHistoryButton.title == "^"
+    check panel.toHistoryButton.title == "^1"
     check panel.snapshot.errorMessage == ""
 
   test "Git diff revision selectors resolve HEAD parents and branch parents":
@@ -1513,12 +1513,12 @@ suite "Kosmo Git diff":
     require not mainBranch.isNil
     require mainBranch.perform(window)
     require panel.waitForDiff()
-    let mainParent = panel.fromHistoryButton.menu()["kosmo.gitDiff.from.history.^"]
+    let mainParent = panel.fromHistoryButton.menu()["kosmo.gitDiff.from.history.^1"]
     require not mainParent.isNil
     check mainParent.perform(window)
     require panel.waitForDiff()
     check panel.fromRevisionButton.title == "main"
-    check panel.fromHistoryButton.title == "^"
+    check panel.fromHistoryButton.title == "^1"
     let mainTip = panel.toRevisionButton.menu()["kosmo.gitDiff.to.refs/heads/main"]
     require not mainTip.isNil
     check mainTip.perform(window)
@@ -1535,7 +1535,7 @@ suite "Kosmo Git diff":
     require panel.waitForDiff()
     check panel.snapshot.comparison.fromRevision == "HEAD^"
     check panel.fromRevisionButton.title == "feature"
-    check panel.fromHistoryButton.title == "^"
+    check panel.fromHistoryButton.title == "^1"
     let headTip = panel.toRevisionButton.menu()["kosmo.gitDiff.to.HEAD"]
     require not headTip.isNil
     check headTip.perform(window)
@@ -1556,14 +1556,14 @@ suite "Kosmo Git diff":
       check "^2" in panel.fromHistoryButton.renderedControlText()
     check panel.snapshot.errorMessage == ""
     check panel.snapshot.files.len == 2
-    let toParent = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^"]
+    let toParent = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^1"]
     require not toParent.isNil
     require toParent.perform(window)
     require panel.waitForDiff()
     check panel.snapshot.comparison.fromRevision == "HEAD~2"
     check panel.snapshot.comparison.toRevision == "HEAD^"
     check panel.toRevisionButton.title == "feature"
-    check panel.toHistoryButton.title == "^"
+    check panel.toHistoryButton.title == "^1"
     require panel.snapshot.files.len == 1
     check panel.snapshot.files[0].path == "main.txt"
     let workingTree = panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^*"]
@@ -1572,16 +1572,69 @@ suite "Kosmo Git diff":
     require panel.waitForDiff()
     check panel.toHistoryButton.title == "^*"
     check panel.toHistoryButton.enabled
-    let current = panel.fromHistoryButton.menu()["kosmo.gitDiff.from.history.-"]
+    let current = panel.fromHistoryButton.menu()["kosmo.gitDiff.from.history.^"]
     require not current.isNil
     require current.perform(window)
     require panel.waitForDiff()
     check panel.snapshot.comparison.fromRevision == "HEAD"
-    check panel.fromHistoryButton.title == "-"
+    check panel.fromHistoryButton.title == "^"
     check panel.snapshot.files.len == 0
 
-  test "parent commit selection finds where the branch forked on either side":
-    let root = createTempDir("kosmo-git-diff-parent-commit-", "")
+  test "Root to tip includes every branch commit when local main is stale":
+    let root = createTempDir("kosmo-git-diff-stacked-", "")
+    defer:
+      removeDir(root)
+    initRepository(root)
+    writeFile(root / "main.txt", "old main\n")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "old main")
+    git(root, "branch", "-M", "main")
+    git(root, "checkout", "-qb", "base")
+    writeFile(root / "main.txt", "new main\n")
+    git(root, "commit", "-qam", "new main")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    writeFile(root / "base.txt", "another branch\n")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "base branch")
+    git(root, "checkout", "-qb", "feature")
+    for path in ["first.txt", "last.txt"]:
+      writeFile(root / path, path)
+      git(root, "add", path)
+      git(root, "commit", "-qm", path)
+    writeFile(root / "working.txt", "uncommitted\n")
+
+    let panel = newKosmoGitDiffPanel(root)
+    defer:
+      panel.close()
+    require panel.waitForDiff()
+    require panel.fromHistoryButton.menu()["kosmo.gitDiff.from.history.Root"].perform(
+      panel
+    )
+    require panel.waitForDiff()
+    require panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^"].perform(panel)
+    require panel.waitForDiff()
+    check panel.fromRevisionButton.title == "feature"
+    check panel.fromHistoryButton.title == "Root"
+    check panel.toRevisionButton.title == "feature"
+    check panel.toHistoryButton.title == "^"
+    check panel.snapshot.errorMessage == ""
+    require panel.snapshot.files.len == 2
+    check panel.snapshot.files[0].path == "first.txt"
+    check panel.snapshot.files[1].path == "last.txt"
+
+    # A fresh checkout of an existing remote branch has no original creation
+    # record. Compare against origin/main, even without an origin/HEAD symref.
+    git(root, "update-ref", "refs/remotes/origin/copy", "HEAD")
+    git(root, "checkout", "-qb", "copy", "origin/copy")
+    let copy = readGitDiff(root, comparison = panel.snapshot.comparison)
+    check copy.errorMessage == ""
+    require copy.files.len == 3
+    check copy.files[0].path == "base.txt"
+    check copy.files[1].path == "first.txt"
+    check copy.files[2].path == "last.txt"
+
+  test "Root selects the branch start on either side even after merging main":
+    let root = createTempDir("kosmo-git-diff-root-", "")
     defer:
       removeDir(root)
     initRepository(root)
@@ -1609,14 +1662,14 @@ suite "Kosmo Git diff":
       panel.close()
     panel.frame = rect(0, 0, 300, 600)
     require panel.waitForDiff()
-    require panel.fromHistoryButton.menu()["kosmo.gitDiff.from.history.Parent"].perform(
+    require panel.fromHistoryButton.menu()["kosmo.gitDiff.from.history.Root"].perform(
       panel
     )
     require panel.waitForDiff()
     check panel.snapshot.errorMessage == ""
     check panel.fromRevisionButton.title == "feature"
     panel.layoutSubtreeIfNeeded()
-    check "Parent" in panel.fromHistoryButton.renderedControlText()
+    check "Root" in panel.fromHistoryButton.renderedControlText()
     check panel.toHistoryButton.title == "^*"
     # The fork point is the base commit, so both feature commits and the merged
     # main change appear, and feature.txt shows as newly added.
@@ -1630,12 +1683,10 @@ suite "Kosmo Git diff":
     check "+second" in panel.snapshot.files[0].patch
     check "-first" notin panel.snapshot.files[0].patch
 
-    require panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.Parent"].perform(
-      panel
-    )
+    require panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.Root"].perform(panel)
     require panel.waitForDiff()
     check panel.snapshot.errorMessage == ""
-    check panel.toHistoryButton.title == "Parent"
+    check panel.toHistoryButton.title == "Root"
     check panel.snapshot.files.len == 0
 
     # The default branch did not fork from another branch.
@@ -1644,8 +1695,8 @@ suite "Kosmo Git diff":
     )
     require panel.waitForDiff()
     check panel.toRevisionButton.title == "main"
-    check panel.toHistoryButton.title == "Parent"
-    check "has no parent commit" in panel.snapshot.errorMessage
+    check panel.toHistoryButton.title == "Root"
+    check "has no branch root" in panel.snapshot.errorMessage
 
     require panel.toRevisionButton.menu()["kosmo.gitDiff.to.refs/heads/topic"].perform(
       panel
