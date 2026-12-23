@@ -3,8 +3,8 @@
 ## 1.2.0
 
 - About Kosmo shows the Merenda NimKit version and links to its repository.
-- In Git Diff, choose Root and ^ on the same branch to see all its committed
-  changes. ^ now selects the tip and ^1 selects the previous commit.
+- In Git Diff, choose Root and Tip on the same branch to see all its committed
+  changes. Use `^`, `~2`, and `~3` to select earlier commits.
 - Keep Claude Code background subagents active across follow-up messages.
   Update `kosmo-remote` on SSH hosts to get the same fix there.
 - Request background windows for native tests when Merenda supports it.

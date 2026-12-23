@@ -42,13 +42,14 @@ const
   GitDiffFromRevisionIdentifierPrefix = "kosmo.gitDiff.from."
   GitDiffToRevisionIdentifierPrefix = "kosmo.gitDiff.to."
   GitDiffWorkingTreeSymbol = "^*"
+  GitDiffTipTitle = "Tip"
   GitDiffRootTitle = "Root"
   GitDiffRootSuffix = "~root" ## Resolved by Kosmo before running a diff.
   GitDiffHistoryChoices = [
-    (title: "^", suffix: ""),
-    (title: "^1", suffix: "^"),
-    (title: "^2", suffix: "~2"),
-    (title: "^3", suffix: "~3"),
+    (title: GitDiffTipTitle, suffix: ""),
+    (title: "^", suffix: "^"),
+    (title: "~2", suffix: "~2"),
+    (title: "~3", suffix: "~3"),
     (title: GitDiffRootTitle, suffix: GitDiffRootSuffix),
   ]
 
@@ -1555,11 +1556,11 @@ proc syncHistoryControl(
     discard menu.add(item)
     button.enabled = true
     button.toolTip =
-      "Compare up to the branch tip (^), an earlier commit (^1–^3), the branch root, or the working tree (^*)"
+      "End at the tip, an earlier commit (^, ~2, ~3), the branch root, or the working tree (^*)"
   else:
     button.enabled = enabled
     button.toolTip =
-      "Start at the branch root, the tip (^), or an earlier commit (^1–^3)"
+      "Start at the branch root, the tip, or an earlier commit (^, ~2, ~3)"
 
 proc revisionTitle(panel: KosmoGitDiffPanel, revision: string): string =
   if panel.comparison.pullRequestRepository.len > 0:
@@ -3738,7 +3739,8 @@ proc newKosmoGitDiffPanel(
     fromRevisionButton:
       nimkit.newPopupMenuButton("HEAD", nimkit.newMenu("From Revision")),
     toRevisionButton: nimkit.newPopupMenuButton("HEAD", nimkit.newMenu("To Revision")),
-    fromHistoryButton: nimkit.newPopupMenuButton("^", nimkit.newMenu("From History")),
+    fromHistoryButton:
+      nimkit.newPopupMenuButton(GitDiffTipTitle, nimkit.newMenu("From History")),
     toHistoryButton: nimkit.newPopupMenuButton(
       GitDiffWorkingTreeSymbol, nimkit.newMenu("To Revision State")
     ),

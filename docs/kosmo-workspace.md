@@ -180,7 +180,7 @@ keeps the selected tab visible and clears stale offsets when all tabs fit.
 Layout passes at the same width preserve deliberate horizontal scrolling.
 
 To review all committed changes on the current branch, select that branch
-on both sides of the Git diff toolbar. Choose **Root** on the left and **^**
+on both sides of the Git diff toolbar. Choose **Root** on the left and **Tip**
 on the right. The diff includes the first and latest commits and excludes
 uncommitted edits. Choose **^* Working Tree** on the right to include those
 edits too.
@@ -191,10 +191,10 @@ unavailable, Kosmo follows the first-parent history back to a commit shared
 with the default branch. It prefers the locally cached `origin/main` over
 `main` when both exist. Kosmo does not fetch when you open the diff.
 
-In the toolbar, **^** means the branch tip. **^1**, **^2**, and **^3** go
-back one, two, or three commits along the first-parent history. **^*** follows
-the checked-out branch. Selecting another branch while viewing the working
-tree switches the ending revision to that branch's tip.
+**Tip** selects the latest commit. `^` selects its first parent, and `~2`
+and `~3` go back two and three commits along the first-parent history.
+`^*` follows the checked-out branch. Selecting another branch while viewing
+the working tree switches the ending revision to that branch's tip.
 
 The Git diff panel first prepares sections near the viewport. Once loaded, an
 expanded section keeps its text view, selection, highlighting, and layout as it
