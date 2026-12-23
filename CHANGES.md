@@ -1,5 +1,9 @@
 # Changes
 
+## 1.2.1
+
+- Keep the chat options menu inside the chat panel near the right window edge.
+
 ## 1.2.0
 
 - About Kosmo shows the Merenda NimKit version and links to its repository.
