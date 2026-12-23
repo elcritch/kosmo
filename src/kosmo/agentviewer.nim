@@ -138,6 +138,7 @@ type
     steerButton*, modelButton*, effortButton*, accessButton*, priorityButton*:
       PopupMenuButton
     optionsButton*: Button
+    optionsPopup: PopupMenuButton
     catalogs: array[AgentProvider, AgentCatalog]
     catalogsRequested, catalogsLoaded: set[AgentProvider]
     settings: TurnSettings
@@ -3430,6 +3431,7 @@ proc newKosmoAgentPanel*(
     accessButton: newPopupMenuButton("Permissions", newMenu("Permissions")),
     priorityButton: newPopupMenuButton("Priority", newMenu("Codex priority")),
     optionsButton: newGearButton("Chat options"),
+    optionsPopup: newPopupMenuButton("Chat options"),
     catalogs: [fallbackCatalog(apClaude), fallbackCatalog(apCodex)],
     composerLabel: newLabel(),
     pendingLabel: newLabel(),
@@ -3464,6 +3466,10 @@ proc newKosmoAgentPanel*(
     filterButton: newPopupMenuButton($filter, newMenu("Agent provider")),
   )
   result.initViewFields()
+  result.optionsPopup.hidden = true
+  # Inline popups keep the current responder; do not restore focus to the hidden anchor.
+  result.optionsPopup.focusable = false
+  result.optionsPopup.popupPresentation = ppInline
   # A popup in its own window clips submenus to the width of that window.
   for button in [result.profileButton, result.modelButton]:
     button.popupPresentation = ppInline
@@ -3559,7 +3565,7 @@ proc newKosmoAgentPanel*(
   for view in [
     View(result.historyButton), result.filterButton, result.sessionButton,
     result.profileButton, result.newChatButton, result.latestButton,
-    result.refreshButton, result.chatSplit,
+    result.refreshButton, result.chatSplit, result.optionsPopup,
   ]:
     result.addSubview(view)
   discard result.workingIndicator.withProtocol(StopIndicatorHitTesting)
@@ -3612,7 +3618,11 @@ proc newKosmoAgentPanel*(
     panel: KosmoAgentPanel, sender: DynamicAgent
   ):
     if not panel.closed:
-      panel.optionsMenu().popUpContextMenu(panel.optionsButton, initPoint(0, 0))
+      panel.optionsPopup.closePopup()
+      panel.optionsPopup.menu = panel.optionsMenu()
+      panel.optionsPopup.frame =
+        panel.optionsButton.rectToView(panel.optionsButton.bounds(), panel)
+      panel.optionsPopup.openPopup()
   result.newChatButton.action = actionSelector(sig"kosmo.newAgentChat")
   result.newChatButton.target = newActionTarget(result.newChatButton.action, result) do(
     panel: KosmoAgentPanel, sender: DynamicAgent
