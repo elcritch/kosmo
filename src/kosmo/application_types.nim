@@ -79,7 +79,8 @@ type
     searchOrigin: KosmoBufferCursor
     searchState: KosmoSearchState
     searchBufferId: Option[KosmoBufferId]
-    renderBuffer: RenderBuffer
+    renderBuffer, gridScratch: RenderBuffer
+    gridInstalled, foldPointerDown: bool
     statusLabel: nimkit.Label
     commandBar: KosmoCommandBar
     scrollOffsetRows: float32

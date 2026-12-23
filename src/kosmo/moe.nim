@@ -25,6 +25,10 @@ import
     viewer_mode, window_manager,
   ]
 import moepkg/buffer/edit as moeEdit
+from moepkg/buffer/fold import
+  closeFold, foldIndexAtStartLine, getCollapsedFoldAt, openFold
+import moepkg/picker/[catalog, sources]
+from moepkg/command_handlers/picker_ops import processPickerEnter
 from moepkg/buffer/undo import beginTransaction, commitTransaction, rollbackTransaction
 import moepkg/[editor_window_layout, visible_rows]
 import moepkg/buffer/highlight as moeBufferHighlight
@@ -53,7 +57,7 @@ import moepkg/highlight as moeHighlight
 from moepkg/buffer/file_io import loadFileWithContent
 from moepkg/buffer/core import
   BufferId, getLine, getTextString, len, setContentReplacedHook, setFileReadHook,
-  setRowsMovedHook, setChangeMadeHook, fullPathString, UnknownTextId
+  setRowsMovedHook, setChangeMadeHook, fullPathString, drawnKey, UnknownTextId
 from moepkg/command_handlers/visual_commands import visualDelete, operandArea
 from moepkg/registers import storeYanked
 from moepkg/color import EditorColorPairIndex
@@ -196,6 +200,7 @@ type
     ## A consistent snapshot of the status information Kosmo displays.
     modeLabel*: string
     message*: string
+    pendingKeys*: string
     gitBranch*: string
     gitAdded*: int
     gitModified*: int
@@ -279,6 +284,7 @@ type
     Output
     Jobs
     Terminal
+    FindInFiles
     Pane
 
   KosmoHostCommand* = object
@@ -290,6 +296,7 @@ type
     bufferId*: Option[KosmoBufferId]
     text*: string
     keepFocus*: bool
+    searchVisual*: bool
 
   KosmoRecoveryEntry* = object
     ## One preserved copy; `copyPath` is its stable key for restore or discard.
@@ -873,6 +880,18 @@ proc newKosmoEditor*(
       host[].hostReplayBarrier = false
       if r.kind == moeHandlerResult.hrHandled:
         return true
+    if r.kind == moeHandlerResult.hrPickerEnter and
+        r.pickerSpec.source == some(psGrepString) and r.pickerSpec.query.isNone:
+      let pattern = e.grepStringPattern(r.pickerSpec.visual)
+      if pattern.isErr:
+        e.state.statusMessage = pattern.error
+      else:
+        host[].hostCommands.add KosmoHostCommand(
+          kind: KosmoHostCommandKind.FindInFiles,
+          text: pattern.get,
+          searchVisual: r.pickerSpec.visual,
+        )
+      return true
     let request = r.hostCommand()
     if request.isSome:
       var command = request.get
@@ -1487,6 +1506,7 @@ proc status*(editor: KosmoEditor): KosmoStatus =
   let snapshot = editor.editor.frontendStatus()
   KosmoStatus(
     modeLabel: snapshot.modeLabel,
+    pendingKeys: snapshot.pendingKeys,
     message: (
       if editor.hostMessageDeadline.isSome and
           getMonoTime() < editor.hostMessageDeadline.get:
@@ -2212,6 +2232,16 @@ proc helpText*(editor: KosmoEditor): string =
   ## Return Moe's help as Markdown for a host-owned Help view.
   helpMarkdown(moeHelpViewer.HelpLines)
 
+proc openNativeGrepPicker*(editor: KosmoEditor, visual: bool) =
+  ## Use Moe's picker in windows that cannot present Kosmo's Find in Files.
+  discard editor.inWorkingDirectory:
+    editor.editor.processPickerEnter(
+      moeHandlerResult.HandlerResult(
+        kind: moeHandlerResult.hrPickerEnter,
+        pickerSpec: PickerSpec(source: some(psGrepString), visual: visual),
+      )
+    )
+
 proc takeHostCommandRequest*(editor: KosmoEditor): Option[KosmoHostCommand] =
   ## Consume a request whose presentation is owned by Kosmo.
   if editor.isNil or editor.editor.isNil:
@@ -2438,6 +2468,10 @@ proc restoreViewState*(
 proc newRenderBuffer*(width, height: Natural): RenderBuffer =
   ## Create a cell grid that a Kosmo editor can render into.
   RenderBuffer(buffer: newBuffer(width, height))
+
+func sameGrid*(a, b: RenderBuffer): bool =
+  ## Compare the drawn cells without copying a buffer or converting its styles.
+  a.buffer == b.buffer
 
 func width*(buffer: RenderBuffer): int {.inline.} =
   buffer.buffer.area.width
@@ -2926,9 +2960,80 @@ proc renderSearchHighlights(editor: KosmoEditor, target: var RenderBuffer) =
     editor.searchState.error = error.msg
     e.state.statusMessage = "Search error: " & error.msg
 
+proc foldGutterColumn(editor: KosmoEditor): int =
+  let e = editor.editor
+  let window = e.activeWindow
+  # The trailing space after each line number is an available gutter cell.
+  if not e.showLineNumbers or e.state.overlay.isSome or not window.mode.isFileEditMode or
+      window.buffer.foldState.disabled or window.buffer.foldState.folds.len == 0:
+    return -1
+  window.viewport.x + e.gutterWidth(window) - 1
+
+proc renderFoldMarkers(editor: KosmoEditor, target: var RenderBuffer) =
+  let column = editor.foldGutterColumn()
+  if column notin 0 ..< target.width:
+    return
+  let
+    e = editor.editor
+    window = e.activeWindow
+    viewport = window.viewport
+    area = editor.gridTextArea()
+    layout = e.rowLayoutFor(
+      window.buffer, viewport.width, e.viewportOffsetFor(window), window.wrapCountCache
+    )
+  for visible in layout.visibleLines(
+    viewport.topLine, viewport.topWrapOffset, area.lastRow - area.firstRow
+  ):
+    if visible.skipSegments != 0:
+      continue
+    let y = area.firstRow + visible.startRow
+    if y notin 0 ..< target.height:
+      break
+    let marker =
+      if visible.fold.isSome:
+        "▸"
+      elif window.buffer.foldState.foldIndexAtStartLine(visible.line).isSome:
+        "▾"
+      else:
+        continue
+    let style = target.cell(column, y).style
+    target.buffer.setCell(column, y, marker, 1, style)
+
+proc toggleFoldAt*(editor: KosmoEditor, row, column: int): bool =
+  ## Toggle the fold shown by a line-number gutter marker.
+  if editor.isNil or editor.editor.isNil or not editor.editor.config.standard.mouse or
+      column < 0 or column != editor.foldGutterColumn():
+    return
+  let area = editor.gridTextArea()
+  if row notin area.firstRow ..< area.lastRow:
+    return
+  let
+    e = editor.editor
+    window = e.activeWindow
+    viewport = window.viewport
+    layout = e.rowLayoutFor(
+      window.buffer, viewport.width, e.viewportOffsetFor(window), window.wrapCountCache
+    )
+    hit = layout.rowAt(viewport.topLine, viewport.topWrapOffset, row - area.firstRow)
+  if hit.isNone or hit.get.wrapSeg != 0:
+    return
+  let line = hit.get.line
+  if hit.get.fold.isSome:
+    return window.buffer.foldState.openFold(line)
+  if window.buffer.foldState.foldIndexAtStartLine(line).isNone:
+    return
+  result = window.buffer.foldState.closeFold(line)
+  if result:
+    let hidden = window.buffer.foldState.getCollapsedFoldAt(window.cursor.line)
+    if hidden.isSome and hidden.get.startLine < window.cursor.line:
+      discard editor.revealLocation(hidden.get.startLine, 0)
+
 proc renderMatterFrame(editor: KosmoEditor, buffer: var RenderBuffer) =
   # Moe displays owner-provided color segments directly. Supply the fence
   # states only during drawing, leaving Moe's tokenizer cache for editing.
+  # Consume the request for this frame. Work that advances during the frame
+  # can request another one through Moe's idle poll.
+  editor.editor.state.redraw.reasons = {}
   let fallback = editor.matterSyntaxFallback
   var suspended: seq[
     tuple[buffer: TextBuffer, native, projection: moeHighlight.IncrementalHighlight]
@@ -2954,6 +3059,7 @@ proc renderMatterFrame(editor: KosmoEditor, buffer: var RenderBuffer) =
     if editor.activeBufferId() != previousBuffer:
       editor.frontendBufferChange = some(editor.captureViewState())
     editor.renderSearchHighlights(buffer)
+    editor.renderFoldMarkers(buffer)
   finally:
     for item in suspended:
       if item.buffer.incrementalHighlight == item.projection:

@@ -716,6 +716,14 @@ proc handleHostCommand(view: KosmoEditorView, command: KosmoHostCommand): bool =
     return source.editorView.openConfigDocument()
   of KosmoHostCommandKind.Recovery:
     return source.editorView.openRecoveryDocument()
+  of KosmoHostCommandKind.FindInFiles:
+    if not controller.frontend.isNil:
+      let frontend = controller.frontend[]
+      if frontend.showFindInFiles():
+        frontend.searchPanel.searchLiteral(command.text)
+        return true
+    controller.editor.openNativeGrepPicker(command.searchVisual)
+    return true
   of KosmoHostCommandKind.Output:
     return source.editorView.showOutputDocument(command.text, command.keepFocus)
   of KosmoHostCommandKind.Jobs:

@@ -48,6 +48,43 @@ proc pointForBufferPosition(
   result.point = view.gridPoint(result.cursor.row, result.cursor.column)
 
 suite "Kosmo":
+  test "native gutter clicks collapse and expand an indent fold":
+    let frontend = newKosmoApplication(newApplication("Kosmo Fold Gutter"))
+    defer:
+      frontend.close()
+    frontend.window.setContentView(frontend.contentView)
+    frontend.contentView.layoutSubtreeIfNeeded()
+    let
+      view = frontend.editorView
+      editor = view.editor
+    discard editor.handleKey("i")
+    require editor.handleTextInput("block:\n  alpha\n  beta\nafter")
+    discard editor.handleKey("Esc")
+    discard editor.handleKey(":")
+    require editor.handleTextInput("set foldmethod=indent")
+    discard editor.handleKey("Enter")
+    discard editor.handleKey("z")
+    discard editor.handleKey("R")
+    require editor.revealLocation(2, 0)
+    view.refresh()
+    check "beta" in view.displayedText()
+    let
+      area = editor.gridTextArea()
+      gutter = area.firstColumn - 1
+      foldRow = area.firstRow + 1
+      point = view.gridPoint(foldRow, gutter)
+    require gutter >= 0
+    check view.cellAt(foldRow, gutter).text == "▾"
+    require frontend.window.mouseDownAt(point)
+    require frontend.window.mouseUpAt(point)
+    check "beta" notin view.displayedText()
+    check "after" in view.displayedText()
+    check editor.bufferCursor().line == 1
+    check view.cellAt(foldRow, gutter).text == "▸"
+    require frontend.window.mouseDownAt(point)
+    require frontend.window.mouseUpAt(point)
+    check "beta" in view.displayedText()
+
   test "pane documents adapt arbitrary views to native document tabs":
     let
       content = newView()

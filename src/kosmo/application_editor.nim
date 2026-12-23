@@ -806,6 +806,8 @@ proc statusText(
     parts.add status.message
   if status.modeLabel.len > 0:
     parts.add status.modeLabel
+  if status.pendingKeys.len > 0:
+    parts.add status.pendingKeys
   for tab in tabs:
     if tab.active:
       parts.add tab.title
@@ -1683,21 +1685,26 @@ proc renderGrid(view: KosmoEditorView, rowOffset: int) =
         KosmoMoeBottomAreaRows,
       1,
     )
-  if view.renderBuffer.width != columns or view.renderBuffer.height != rows:
-    view.renderBuffer.resize(columns.Natural, rows.Natural)
-  view.editor.render(view.renderBuffer, view.editor.captureViewState())
+  if view.gridScratch.width != columns or view.gridScratch.height != rows:
+    view.gridScratch.resize(columns.Natural, rows.Natural)
+  view.editor.render(view.gridScratch, view.editor.captureViewState())
   let visibleRows =
     max(int(floor(bounds.size.height / metrics.lineHeight + view.scrollOffsetRows)), 1)
   if view.editor.fitCursorToVisibleRows(visibleRows):
-    view.editor.render(view.renderBuffer, view.editor.captureViewState())
+    view.editor.render(view.gridScratch, view.editor.captureViewState())
   view.saveViewState()
-  let provider: nimkit.MonoTextRowProvider = proc(
-      row: int, builder: var nimkit.MonoTextRowBuilder
-  ) =
-    for column in 0 ..< columns:
-      let cell = view.renderBuffer.cell(column, row)
-      builder.addCell(cell.symbol, cell.toMonoTextCellStyle())
-  view.replaceGrid(rows, columns, provider, rowOffset)
+  # Moe advances its async state even for an unchanged frame. Reuse the
+  # native grid when the complete cell projection is identical.
+  if not view.gridInstalled or not view.gridScratch.sameGrid(view.renderBuffer):
+    swap(view.gridScratch, view.renderBuffer)
+    let provider: nimkit.MonoTextRowProvider = proc(
+        row: int, builder: var nimkit.MonoTextRowBuilder
+    ) =
+      for column in 0 ..< columns:
+        let cell = view.renderBuffer.cell(column, row)
+        builder.addCell(cell.symbol, cell.toMonoTextCellStyle())
+    view.replaceGrid(rows, columns, provider, rowOffset)
+    view.gridInstalled = true
   view.gridOffset =
     nimkit.initPoint(0.0'f32, -view.scrollOffsetRows * metrics.lineHeight)
   view.syncChrome()
@@ -2196,6 +2203,18 @@ proc kosmoEditorRawAction(
       let window = view.window()
       if window of nimkit.Window:
         discard nimkit.Window(window).makeFirstResponder(view)
+    if event.kind == nimkit.mtreMouseDown:
+      view.foldPointerDown =
+        event.mouseEvent.button.toPointerButton == pbPrimary and
+        event.mouseEvent.modifiers == {} and
+        view.editor.toggleFoldAt(event.row, event.column)
+      if view.foldPointerDown:
+        view.refresh()
+        return true
+    elif view.foldPointerDown:
+      if event.kind == nimkit.mtreMouseUp:
+        view.foldPointerDown = false
+      return true
     let action =
       case event.kind
       of nimkit.mtreMouseDown: paPress

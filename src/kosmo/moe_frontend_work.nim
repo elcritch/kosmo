@@ -183,6 +183,7 @@ proc visibleFrontendFingerprint(editor: KosmoEditor): Hash =
     result = result !& hash(int(buffer.id))
     result = result !& hash(buffer.contentVersion)
     result = result !& hash(buffer.isModified)
+    result = result !& hash(buffer.foldState.drawnKey)
     result = result !& hash($buffer.diagnostics)
     result = result !& hash(buffer.highlight.semanticContentVersion)
     result = result !& hash(buffer.highlightNeedsUpdate)
@@ -411,7 +412,8 @@ proc pollFrontendWork*(editor: KosmoEditor): bool =
   editor.checkpointRecovery()
   let fingerprint = editor.visibleFrontendFingerprint()
   result =
-    result or fingerprint != editor.frontendFingerprint or editor.hostCommands.len > 0
+    result or fingerprint != editor.frontendFingerprint or editor.hostCommands.len > 0 or
+    editor.editor.state.redraw.reasons != {}
   if result:
     inc editor.xFrontendRevision
   editor.frontendFingerprint = fingerprint
