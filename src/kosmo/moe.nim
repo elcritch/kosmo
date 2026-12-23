@@ -14,14 +14,15 @@ from std/times import initDuration
 import matter/grammarpackages as matterPackages
 import moepkg/celina_backend as celina
 import pkg/results as pkgResults
+from pkg/results import `?`
 import pkg/chronos as moeAsync
 
 import
   moepkg/[
     editor, editor_buffers, editor_display, editor_file, editor_frame,
-    editor_render_views, frontend_input, handler, completion, command_line, config,
-    config_loader, editor_window, encoding, key_router, motion, viewer_mode,
-    window_manager,
+    editor_render_views, editor_window_tab, frontend_input, handler, completion,
+    command_line, config, config_loader, editor_window, encoding, key_router, motion,
+    viewer_mode, window_manager,
   ]
 import moepkg/buffer/edit as moeEdit
 from moepkg/buffer/undo import beginTransaction, commitTransaction, rollbackTransaction
@@ -52,7 +53,7 @@ import moepkg/highlight as moeHighlight
 from moepkg/buffer/file_io import loadFileWithContent
 from moepkg/buffer/core import
   BufferId, getLine, getTextString, len, setContentReplacedHook, setFileReadHook,
-  setRowsMovedHook, fullPathString, UnknownTextId
+  setRowsMovedHook, setChangeMadeHook, fullPathString, UnknownTextId
 from moepkg/command_handlers/visual_commands import visualDelete, operandArea
 from moepkg/registers import storeYanked
 from moepkg/color import EditorColorPairIndex
@@ -1023,9 +1024,13 @@ proc close*(editor: KosmoEditor) =
     editor.editor.hostResultFilter = nil
     editor.stopFrontendWork()
     editor.clearFrontendHooks()
-    # Moe's installed buffer hooks capture the engine that owns those buffers.
+    # Moe's search callbacks share the closure that captures the engine.
+    editor.editor.commandLineParser.optionsIgnoreCase = nil
+    editor.editor.commandLineParser.lastSearch = nil
+    editor.editor.state.onCommandLineClose = nil
     for buffer in editor.editor.buffers:
       buffer.setRowsMovedHook(nil, nil)
+      buffer.setChangeMadeHook(nil)
       buffer.setContentReplacedHook(nil)
       buffer.setFileReadHook(nil)
     editor.editor = nil
@@ -1134,6 +1139,13 @@ proc validateFileOpen(editor: KosmoEditor, path: string): FileOpenResult =
       return FileOpenResult(message: error.msg)
   FileOpenResult(loaded: true)
 
+proc openSeparateFileBuffer(engine: Editor, path: string): Result[(), string] =
+  # Moe's :edit can replace an empty buffer still shown by another Kosmo pane.
+  ?engine.activeWindow.checkTabSwitch()
+  let buffer = ?engine.loadOrCreateBuffer(path)
+  ?engine.tryActivateBuffer(buffer.id)
+  pkgResults.ok(())
+
 proc openFileBuffer(
     editor: KosmoEditor, path: string, reusePristineBuffer: bool
 ): FileOpenResult =
@@ -1147,7 +1159,7 @@ proc openFileBuffer(
     if pristineInitialBuffer and pathExists:
       editor.editor.loadFile(path)
     else:
-      editor.editor.editFile(path)
+      editor.editor.openSeparateFileBuffer(path)
   if pkgResults.isErr(outcome):
     logMoeFailure("open file", path, outcome.error)
     return FileOpenResult(message: outcome.error)
