@@ -11,6 +11,7 @@ import
     [accessibility, app, controls, mainthread, responder, text, view, viewgeometry]
 from merenda/nimkit/terminal import resolveTerminalFileLocation
 import kosmo/services/agentsessions
+import ./agentdefaults
 import ./readerpresentation
 import ./themetargets
 import ./scrolling
@@ -21,7 +22,7 @@ import merenda/foundation/urls as urls
 import ./[chatdocument, chatlist, github, ratemeters, viewerbuttons, viewersearch]
 from ./gitdiff import parseGitDiff
 
-export agentsessions, chatdocument, chatlist
+export agentdefaults, agentsessions, chatdocument, chatlist
 
 const
   KosmoAgentTabIdentifier* = "kosmo.agent"
@@ -72,7 +73,8 @@ type
     ## Run a command in a new terminal tab.
 
   AgentDestinations* = object
-    hosts*: seq[string]
+    known*: seq[string] ## Hosts Kosmo has connected to before.
+    hosts*: seq[string] ## Aliases from the SSH configuration.
     recent*, connected*: seq[RemoteProject]
 
   AgentRemotePicker* = object
@@ -135,9 +137,15 @@ type
     sendButton*: Button
     steerButton*, modelButton*, effortButton*, accessButton*, priorityButton*:
       PopupMenuButton
+    optionsButton*: Button
     catalogs: array[AgentProvider, AgentCatalog]
     catalogsRequested, catalogsLoaded: set[AgentProvider]
     settings: TurnSettings
+    defaults: AgentDefaults
+    savedSettings: array[AgentProvider, TurnSettings]
+      ## The last choices on this device, used by new chats.
+    chatAccess: Table[AgentKey, tuple[access, serviceTier: string]]
+      ## What each chat shown earlier used. Transcripts don't record it.
     chats: seq[LiveChat] ## Chats with a runner, running or kept for reuse.
     composerLabel: Label
     client: AgentSessionClient
@@ -195,6 +203,9 @@ type
     sessions*: seq[AgentSessionSummary]
     session*: AgentSession
     statuses: Table[AgentKey, AgentSessionStatus]
+    endedTurns: Table[AgentKey, string]
+      ## Turns cut off by a forced restart. Their transcripts never record an
+      ## end. Empty until the transcript names the turn.
     turnIdle: bool ## The displayed Claude turn's transcript stopped changing.
     loading*: bool
     switchingChat: bool
@@ -467,9 +478,73 @@ func serviceTierTitle(tier: string): string =
   else:
     tier.capitalizeAscii()
 
+func effortChoices(
+    panel: KosmoAgentPanel, provider: AgentProvider, model: string
+): seq[string] =
+  ## The levels `model` accepts. Empty selects the client's default model.
+  let
+    catalog {.cursor.} = panel.catalogs[provider]
+    index = catalog.findModel((if model.len > 0: model else: catalog.defaults.model))
+  if index >= 0:
+    catalog.models[index].efforts
+  elif provider == apClaude:
+    ClaudeEfforts
+  else:
+    CommonEfforts
+
+func dropUnsupportedEffort(
+    panel: KosmoAgentPanel, provider: AgentProvider, settings: var TurnSettings
+) =
+  # The built-in list may lack levels that the client is about to report.
+  if provider in panel.catalogsLoaded and
+      settings.effort notin panel.effortChoices(provider, settings.model):
+    settings.effort = ""
+
 proc chatSettings(panel: KosmoAgentPanel): TurnSettings =
-  ## The menu choices that continue the displayed chat's model and effort.
-  panel.catalogs[panel.session.provider].chatSettings(panel.session.settings)
+  ## The menu choices that continue the displayed chat, or the last ones made
+  ## on this device if it has no turns yet.
+  let
+    session {.cursor.} = panel.session
+    provider = session.provider
+    saved = panel.savedSettings[provider]
+  if session.settings.model.len == 0 and session.settings.effort.len == 0:
+    result = saved
+  else:
+    result = panel.catalogs[provider].chatSettings(session.settings)
+    result.access = saved.access
+    result.serviceTier = saved.serviceTier
+  # A choice made in another chat must not change this one's permissions.
+  if session.id.len > 0:
+    let chat = panel.chatFor(session.key)
+    if session.key in panel.chatAccess:
+      (result.access, result.serviceTier) = panel.chatAccess[session.key]
+    elif not chat.isNil and chat.prompt.len > 0:
+      result.access = chat.settings.access
+      result.serviceTier = chat.settings.serviceTier
+  panel.dropUnsupportedEffort(provider, result)
+
+proc loadSavedSettings(panel: KosmoAgentPanel, provider: AgentProvider) =
+  if panel.defaults.path.len > 0:
+    panel.savedSettings[provider] = panel.defaults.load(provider)
+
+proc choose(settings: var TurnSettings, field: ChatSetting, value: string) =
+  case field
+  of csModel:
+    settings.model = value
+  of csEffort:
+    settings.effort = value
+  of csAccess:
+    settings.access = value
+  of csPriority:
+    settings.serviceTier = value
+
+proc rememberSetting(panel: KosmoAgentPanel, field: ChatSetting, value: string) =
+  ## Start later chats on this device with the choice. Reload first to keep
+  ## what another tab or window chose for the other options.
+  let provider = panel.session.provider
+  panel.loadSavedSettings(provider)
+  panel.savedSettings[provider].choose(field, value)
+  panel.defaults.save(provider, panel.savedSettings[provider])
 
 proc addSettingsItem(
     panel: KosmoAgentPanel,
@@ -487,15 +562,10 @@ proc addSettingsItem(
     setting: tuple[field: ChatSetting, value: string],
     sender: DynamicAgent
   ):
-    case setting.field
-    of csModel:
-      panel.settings.model = setting.value
-    of csEffort:
-      panel.settings.effort = setting.value
-    of csAccess:
-      panel.settings.access = setting.value
-    of csPriority:
-      panel.settings.serviceTier = setting.value
+    panel.settings.choose(setting.field, setting.value)
+    # Editing a queued prompt only changes that prompt.
+    if not panel.pending.editing:
+      panel.rememberSetting(setting.field, setting.value)
     panel.pinChat()
     panel.syncSettings()
   menu.add(item)
@@ -546,18 +616,13 @@ proc syncSettings(panel: KosmoAgentPanel) =
 
   let
     index = catalog.findModel((if model.len > 0: model else: defaults.model))
-    efforts = (
-      if index >= 0: catalog.models[index].efforts
-      elif provider == apClaude: ClaudeEfforts
-      else: CommonEfforts
-    )
+    efforts = panel.effortChoices(provider, model)
     defaultEffort = (
       if defaults.effort.len > 0: defaults.effort
       elif index >= 0: catalog.models[index].defaultEffort
       else: ""
     )
-  if panel.settings.effort notin efforts:
-    panel.settings.effort = ""
+  panel.dropUnsupportedEffort(provider, panel.settings)
   let effortMenu = panel.effortButton.menu()
   effortMenu.clear()
   let effortDefault = (if defaultEffort.len > 0: defaultEffort.effortTitle()
@@ -853,7 +918,7 @@ proc syncActivity(panel: KosmoAgentPanel) =
         elif not chat.isNil and (chat.running or chat.background):
           activity != caWaiting
         elif activity == caUnknown:
-          entry.working and
+          entry.working and entry.key notin panel.endedTurns and
             not (entry.provider == apClaude and entry.modified.claudeTurnIdle(now))
         else: activity == caWorking
       )
@@ -1007,6 +1072,7 @@ proc syncControls(panel: KosmoAgentPanel) =
   panel.effortButton.enabled =
     panel.modelButton.enabled and panel.effortButton.menu().len > 1
   panel.accessButton.enabled = panel.modelButton.enabled
+  panel.optionsButton.enabled = not panel.closed
   panel.priorityButton.enabled = panel.modelButton.enabled
   panel.composerLabel.text = panel.composerStatus()
   panel.composerLabel.toolTip = panel.liveStatus
@@ -1319,6 +1385,14 @@ proc setWorkingDirectory*(panel: KosmoAgentPanel, path: string): bool =
   panel.render()
   true
 
+proc chooseWorkingDirectory(panel: KosmoAgentPanel) =
+  if panel.canChangeDirectory() and not panel.chooseDirectory.isNil:
+    let key = panel.session.key
+    let path = panel.chooseDirectory(panel.workingDirectory())
+    if key == panel.session.key and path.len > 0 and not panel.setWorkingDirectory(path):
+      panel.liveStatus = "Cannot use working directory: " & path
+      panel.syncControls()
+
 proc rebuildSessionMenu(panel: KosmoAgentPanel) =
   if not panel.menuDirty and panel.menuSelection == panel.query.selected.key and
       panel.menuComposingNew == panel.composingNew:
@@ -1353,13 +1427,7 @@ proc rebuildSessionMenu(panel: KosmoAgentPanel) =
     item.target = newActionTarget(action, panel) do(
       panel: KosmoAgentPanel, sender: DynamicAgent
     ):
-      if panel.canChangeDirectory() and not panel.chooseDirectory.isNil:
-        let key = panel.session.key
-        let path = panel.chooseDirectory(panel.workingDirectory())
-        if key == panel.session.key and path.len > 0 and
-            not panel.setWorkingDirectory(path):
-          panel.liveStatus = "Cannot use working directory: " & path
-          panel.syncControls()
+      panel.chooseWorkingDirectory()
     discard menu.add(item)
   if panel.hasOlder:
     let older = newMenuItem(panel.olderButton.title, panel.olderButton.action)
@@ -1546,6 +1614,21 @@ proc removePending(panel: KosmoAgentPanel) =
   panel.syncPending()
   panel.sendNext()
 
+proc hideEndedTurn(panel: KosmoAgentPanel) =
+  ## Don't show a turn cut off by a forced restart as still working, but do
+  ## show one that another client starts later.
+  if panel.session.activeTurn.isNone or panel.session.key notin panel.endedTurns:
+    return
+  let
+    active = panel.session.activeTurn.get()
+    ended = panel.endedTurns[panel.session.key]
+  if ended.len > 0 and active.len > 0 and active != ended:
+    panel.endedTurns.del(panel.session.key)
+  else:
+    if active.len > 0:
+      panel.endedTurns[panel.session.key] = active
+    panel.session.activeTurn = none(string)
+
 proc displayChat(panel: KosmoAgentPanel, session: AgentSession) =
   let sameSession = panel.hasSnapshot and panel.session.key == session.key
   let follow = panel.followsLatest()
@@ -1561,6 +1644,11 @@ proc displayChat(panel: KosmoAgentPanel, session: AgentSession) =
     panel.sendFailed = false
     panel.liveStatus = ""
     let draft = panel.draft()
+    if panel.hasSnapshot and panel.session.id.len > 0:
+      let used = (
+        if panel.pending.editing: panel.pending.savedDraft.settings else: draft.settings
+      )
+      panel.chatAccess[panel.session.key] = (used.access, used.serviceTier)
     if draft.text.len > 0 or draft.settings != panel.chatSettings() or
         panel.pending.prompts.len > 0:
       # Returning to another chat never starts a turn on its own.
@@ -1568,6 +1656,7 @@ proc displayChat(panel: KosmoAgentPanel, session: AgentSession) =
       panel.drafts[panel.session.key] = (draft, move panel.pending)
   let before = panel.chatSettings()
   panel.session = session
+  panel.hideEndedTurn()
   if session.key in panel.workingDirectories:
     panel.session.cwd = panel.workingDirectories[session.key]
   let live = panel.live
@@ -1575,6 +1664,7 @@ proc displayChat(panel: KosmoAgentPanel, session: AgentSession) =
     panel.sendFailed = live.failed
     panel.liveStatus = live.status
   if not sameSession:
+    panel.loadSavedSettings(session.provider)
     var saved: tuple[draft: Draft, queue: PromptQueue]
     if not panel.drafts.pop(panel.session.key, saved):
       saved.draft.settings = panel.chatSettings()
@@ -1652,7 +1742,11 @@ proc sessionsFinished(
       else: panel.chatFor(session.key)
     )
     let live = panel.live
-    if panel.composingNew or
+    # A restarted chat may have no transcript yet. Keep showing it.
+    let unrecorded =
+      chat.isNil and selected.id.len > 0 and session.key != selected.key and
+      panel.session.key == selected.key and selected.key in panel.endedTurns
+    if panel.composingNew or unrecorded or
         (not live.isNil and live.running and not panel.switchingChat):
       panel.rebuildSessionMenu()
       panel.updateHistory()
@@ -2258,6 +2352,8 @@ protocol ChatComposerLayout of ViewLayoutProtocol:
     panel.queueButton.setFrameFromLayout(rect(actionX, rowY, followWidth, 28))
     panel.steerButton.setFrameFromLayout(rect(actionX, rowY, followWidth, 28))
     let
+      optionsWidth = min(36.0'f32, composerWidth * 0.12'f32)
+      settingsWidth = max(0.0'f32, composerWidth - optionsWidth - gap)
       settings = [
         panel.modelButton, panel.effortButton, panel.accessButton, panel.priorityButton
       ]
@@ -2267,12 +2363,15 @@ protocol ChatComposerLayout of ViewLayoutProtocol:
     for index in 0 .. lastSetting:
       preferred += preferredWidths[index]
     let scale =
-      clamp((composerWidth - float32(lastSetting) * gap) / preferred, 0.0'f32, 1.0'f32)
+      clamp((settingsWidth - float32(lastSetting) * gap) / preferred, 0.0'f32, 1.0'f32)
     var settingX = inset
     for index in 0 .. lastSetting:
       let width = preferredWidths[index] * scale
       settings[index].setFrameFromLayout(rect(settingX, settingsY, width, 28))
       settingX += width + gap
+    panel.optionsButton.setFrameFromLayout(
+      rect(right - optionsWidth, settingsY, optionsWidth, 28)
+    )
     if pendingHeight > 0:
       var x = right
       for button in [panel.removeButton, panel.editButton, panel.resumeButton]:
@@ -2401,13 +2500,17 @@ proc addRemoteProjects(
       discard recent.add(clear)
     item.submenu = recent
     discard menu.add(item)
-  if destinations.hosts.len > 0:
+  let configured = destinations.hosts.filterIt(it notin destinations.known)
+  if destinations.known.len + configured.len > 0:
     let item = newMenuItem("SSH Hosts")
     let hosts = newMenu(item.title())
-    for host in destinations.hosts:
-      let connected = destinations.connected.anyIt(it.host == host)
-      let label = (if connected: "● " else: "○ ") & host & "…"
-      hosts.addDestination(panel, label, RemoteProject(host: host))
+    for group in [destinations.known, configured]:
+      if hosts.len > 0 and group.len > 0:
+        hosts.addSeparator()
+      for host in group:
+        let connected = destinations.connected.anyIt(it.host == host)
+        let label = (if connected: "● " else: "○ ") & host & "…"
+        hosts.addDestination(panel, label, RemoteProject(host: host))
     item.submenu = hosts
     discard menu.add(item)
   menu.addDestination(panel, "Connect via SSH…", RemoteProject())
@@ -2921,6 +3024,7 @@ proc beginPrompt(panel: KosmoAgentPanel, draft: Draft) =
   panel.session.prompts.add AgentPrompt(
     text: prompt, timestamp: now().utc().format("yyyy-MM-dd'T'HH:mm:ss'Z'")
   )
+  panel.endedTurns.del(panel.session.key)
   let chat = panel.openChat()
   chat.prompt = prompt
   chat.settings = draft.settings
@@ -3154,6 +3258,135 @@ proc chatContextMenu*(panel: KosmoAgentPanel, entry: AgentSessionSummary): Menu 
       panel.performChatMenuAction(context.entry, context.action)
     discard result.add(item)
 
+func canRestart(panel: KosmoAgentPanel): bool =
+  ## Whether this tab has a client process for the displayed chat. One owned
+  ## by another application is never ended.
+  let chat = panel.live
+  not panel.closed and panel.client.isOpen() and not chat.isNil and
+    chat.externalTurn.len == 0
+
+proc restartAgent*(panel: KosmoAgentPanel): bool {.discardable.} =
+  ## End the displayed chat's client without waiting for it to respond, along
+  ## with any background work. The next message starts it again and resumes the
+  ## chat. Return whether there was a client to end.
+  if not panel.canRestart():
+    return
+  let
+    chat = panel.live
+    interrupted = chat.running
+  if chat.steerDraft.text.len > 0:
+    panel.recoverPrompt(chat, move chat.steerDraft)
+  chat.status = $chat.session.provider & " ended. Your next message starts it again."
+  chat.failed = false
+  chat.background = false
+  chat.backgroundWork = ""
+  panel.statuses.del(chat.session.key)
+  if interrupted:
+    chat.session.prompts.interruptCommands(true, chat.promptCount)
+    if chat.session.prompts.len > 0 and chat.session.prompts[^1].items.len == 0:
+      let text = chat.session.prompts.pop().text
+      panel.recoverPrompt(chat, Draft(text: text, settings: chat.settings))
+    if panel.pending.prompts.len > 0:
+      panel.pending.paused = true
+      panel.syncPending()
+    if chat.session.id.len > 0:
+      panel.endedTurns[chat.session.key] = ""
+    else:
+      # Without a session ID there is no conversation to resume.
+      chat.session.title = ""
+      panel.composingNew = not panel.switchingChat
+  panel.session = chat.session
+  panel.hideEndedTurn()
+  panel.positions = panel.session.chatPositions()
+  panel.closeChat(chat)
+  panel.finishLiveChat(chat, refreshTranscript = chat.session.id.len > 0)
+  true
+
+proc useProviderDefaults(panel: KosmoAgentPanel) =
+  ## Leave every option up to the client, for this chat and later ones.
+  panel.settings = TurnSettings()
+  if not panel.pending.editing:
+    let provider = panel.session.provider
+    panel.savedSettings[provider] = panel.settings
+    panel.defaults.save(provider, panel.settings)
+  panel.pinChat()
+  panel.syncSettings()
+
+type ChatOption = enum
+  coRestart = "Force Restart Agent"
+  coEndBackgroundWork = "End Background Work"
+  coChangeDirectory = "Change Working Directory…"
+  coContinueInTerminal = "Continue in Terminal"
+  coCopyResumeCommand = "Copy Resume Command"
+  coRevealTranscript = "Show Transcript"
+  coProviderDefaults = "Use Provider Defaults"
+  coReconnect = "Reconnect via SSH"
+
+proc perform(panel: KosmoAgentPanel, option: ChatOption) =
+  let entry = panel.currentSummary()
+  case option
+  of coRestart:
+    panel.restartAgent()
+  of coEndBackgroundWork:
+    panel.performChatMenuAction(entry, cmaEndBackgroundWork)
+  of coChangeDirectory:
+    panel.chooseWorkingDirectory()
+  of coContinueInTerminal:
+    panel.performChatMenuAction(entry, cmaContinueInTerminal)
+  of coCopyResumeCommand:
+    panel.performChatMenuAction(entry, cmaCopyResumeCommand)
+  of coRevealTranscript:
+    panel.performChatMenuAction(entry, cmaRevealTranscript)
+  of coProviderDefaults:
+    panel.useProviderDefaults()
+  of coReconnect:
+    panel.connectionLost()
+    panel.reconnect()
+
+proc optionsMenu*(panel: KosmoAgentPanel): Menu =
+  ## Offer actions for the displayed chat and its client.
+  result = newMenu("Chat options")
+  let actions = panel.chatMenuActions(panel.currentSummary())
+  proc available(action: ChatMenuAction): bool =
+    for (offered, enabled) in actions:
+      if offered == action:
+        return enabled
+
+  for option in ChatOption:
+    if option == coReconnect and panel.client.remote.isNil:
+      continue
+    if option in {coChangeDirectory, coCopyResumeCommand, coProviderDefaults}:
+      result.addSeparator()
+    let
+      action = actionSelector("kosmo.chatOption." & $ord(option))
+      item = newMenuItem($option, action)
+    item.validates = false
+    item.enabled =
+      not panel.closed and (
+        case option
+        of coRestart:
+          panel.canRestart()
+        of coEndBackgroundWork:
+          available(cmaEndBackgroundWork) and not panel.sending
+        of coChangeDirectory:
+          not panel.chooseDirectory.isNil and panel.canChangeDirectory()
+        of coContinueInTerminal:
+          available(cmaContinueInTerminal)
+        of coCopyResumeCommand:
+          available(cmaCopyResumeCommand)
+        of coRevealTranscript:
+          available(cmaRevealTranscript)
+        of coProviderDefaults:
+          panel.modelButton.enabled
+        of coReconnect:
+          true
+      )
+    item.target = newActionTarget(action, panel, option) do(
+      panel: KosmoAgentPanel, option: ChatOption, sender: DynamicAgent
+    ):
+      panel.perform(option)
+    result.add(item)
+
 proc newFilterItem(panel: BackRef[KosmoAgentPanel], choice: AgentFilter): MenuItem =
   let action = actionSelector(sig"kosmo.filterAgentSessions")
   result = newMenuItem($choice, action)
@@ -3173,6 +3406,7 @@ proc newKosmoAgentPanel*(
     remote = RemoteProject(),
     remotePicker = AgentRemotePicker(),
     chooseDirectory: proc(current: string): string {.closure.} = nil,
+    defaults = AgentDefaults(),
 ): KosmoAgentPanel =
   ## Show the agent sessions recorded for `projectPath`. With `reads`
   ## disabled, the panel only displays sessions passed to `applySessions`.
@@ -3195,6 +3429,7 @@ proc newKosmoAgentPanel*(
     effortButton: newPopupMenuButton("Effort", newMenu("Reasoning effort")),
     accessButton: newPopupMenuButton("Permissions", newMenu("Permissions")),
     priorityButton: newPopupMenuButton("Priority", newMenu("Codex priority")),
+    optionsButton: newGearButton("Chat options"),
     catalogs: [fallbackCatalog(apClaude), fallbackCatalog(apCodex)],
     composerLabel: newLabel(),
     pendingLabel: newLabel(),
@@ -3214,6 +3449,7 @@ proc newKosmoAgentPanel*(
     workingIndicator: newChatSpinner("kosmo.agent.working"),
     projectPath: projectPath,
     remotePicker: remotePicker,
+    defaults: defaults,
     chooseDirectory: chooseDirectory,
     loading: reads,
     switchingChat: reads,
@@ -3228,6 +3464,9 @@ proc newKosmoAgentPanel*(
     filterButton: newPopupMenuButton($filter, newMenu("Agent provider")),
   )
   result.initViewFields()
+  # A popup in its own window clips submenus to the width of that window.
+  for button in [result.profileButton, result.modelButton]:
+    button.popupPresentation = ppInline
   # The transcript is selectable, but it is not the chat's text input.
   result.markdownView.textView().focusRingType = frtNone
   result.markdownView.scrollView().reservesVerticalScrollerSpace = true
@@ -3313,7 +3552,8 @@ proc newKosmoAgentPanel*(
     View(result.composer), result.composerLabel, result.sendButton, result.pendingLabel,
     result.pendingTable, result.queueButton, result.steerButton, result.editButton,
     result.removeButton, result.resumeButton, result.modelButton, result.effortButton,
-    result.accessButton, result.priorityButton, result.fiveHourMeter, result.weeklyMeter,
+    result.accessButton, result.priorityButton, result.optionsButton,
+    result.fiveHourMeter, result.weeklyMeter,
   ]:
     composerPane.addSubview(view)
   for view in [
@@ -3366,6 +3606,13 @@ proc newKosmoAgentPanel*(
       panel.pending.paused = false
       panel.syncPending()
       panel.sendNext()
+  result.optionsButton.accessibilityIdentifier = "kosmo.agent.options"
+  result.optionsButton.action = actionSelector(sig"kosmo.showChatOptions")
+  result.optionsButton.target = newActionTarget(result.optionsButton.action, result) do(
+    panel: KosmoAgentPanel, sender: DynamicAgent
+  ):
+    if not panel.closed:
+      panel.optionsMenu().popUpContextMenu(panel.optionsButton, initPoint(0, 0))
   result.newChatButton.action = actionSelector(sig"kosmo.newAgentChat")
   result.newChatButton.target = newActionTarget(result.newChatButton.action, result) do(
     panel: KosmoAgentPanel, sender: DynamicAgent

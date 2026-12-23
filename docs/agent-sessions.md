@@ -13,15 +13,18 @@ open that root's tab directly.
 
 On macOS and Linux, open the agent and profile menu.
 
-- **SSH Hosts** lists named `Host` aliases from `~/.ssh/config` and local
-  `Include` files. Choose an alias, enter an existing folder such as
-  `~/src/merenda`, then click **Connect**.
+- **SSH Hosts** lists hosts you have connected to from any workspace, then
+  the other named `Host` aliases from `~/.ssh/config` and local `Include`
+  files. Choose a host, enter an existing folder such as `~/src/merenda`,
+  then click **Connect**. Kosmo fills in a remembered folder for the host,
+  preferring the current workspace's most recent connection.
 - **Connect via SSH…** lets you enter an alias or `user@host` manually.
 - **Recent Remote Projects** reopens a host and folder with the saved
   connection preference. Kosmo remembers up to ten successful connections
   per local workspace. Uncheck **Remember this destination for this workspace**
   to omit that project, or choose **Clear Recent Projects** to forget the
-  workspace's list.
+  workspace's list. Forgotten projects no longer add their host to
+  **SSH Hosts**.
 
 Opening the menu never contacts hosts or runs SSH commands. Kosmo skips
 wildcard and negated patterns. A filled circle (●) means a tab in this
@@ -142,9 +145,17 @@ override the client's settings for new turns in this chat. **Provider
 default** leaves that option up to the client and shows what the client
 would use. Kosmo remembers your choices per chat while the tab stays open.
 
+New chats start with the options you chose last, including **Priority**.
+Kosmo remembers them separately for Claude Code and Codex, and for this
+computer and each SSH host. Choose **Provider default** to forget an option.
+The choices are stored in `agent-defaults.json` beside Kosmo's `config.json`.
+Kosmo never changes the client's own settings, so terminal sessions are
+unaffected. Editing a queued prompt doesn't change what new chats start with.
+
 Opening an existing chat selects the model and effort of its latest turn.
-The menus follow later turns until you choose something else. Permissions
-always start from the client's configuration.
+The menus follow later turns until you choose something else. Transcripts
+don't record permissions for Kosmo to restore, so a chat you haven't opened
+in this tab starts with the permissions you chose last on that device.
 
 Codex also offers **Priority**. ACPort passes this choice to the adapter's
 Fast mode control when the selected model supports it. Queued prompts keep
@@ -164,6 +175,26 @@ then shows Claude Code's model aliases or the Codex model cache.
 
 Queued prompts keep their own model and effort. **Edit** lets you change
 both settings along with the text. Steering uses the running turn's settings.
+
+## Chat options
+
+Click the gear to the right of the model and permission menus for actions on
+the displayed chat.
+
+- **Force Restart Agent** ends the chat's client right away, along with its
+  current turn and any background work. Use it when an agent stops responding
+  or needs to load a changed configuration. Your next message starts the client
+  again and resumes the chat. Queued prompts stay paused until you click
+  **Resume**. The command is unavailable for a turn running in another client.
+- **End Background Work** ends subagents and commands left over from a
+  finished turn.
+- **Change Working Directory…** is described
+  [above](#choosing-a-working-directory).
+- **Continue in Terminal**, **Copy Resume Command** and **Show Transcript**
+  open the chat outside this tab.
+- **Use Provider Defaults** forgets your saved model, effort, permission and
+  priority choices for this agent and device.
+- **Reconnect via SSH** drops and reopens a remote tab's connection.
 
 ## While a task is running
 

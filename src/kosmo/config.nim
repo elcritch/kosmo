@@ -1,6 +1,6 @@
 ## Persisted configuration for the standalone Kosmo editor.
 
-import std/[json, jsonutils, os, tables]
+import std/[algorithm, json, jsonutils, os, strutils, tables]
 import kosmo/services/remote/projects
 
 import merenda/foundation/atomicfiles
@@ -73,6 +73,32 @@ proc recordRemoteProject*(
     config.remoteProjects[root] = move recent
   else:
     config.remoteProjects.del(root)
+
+proc knownRemoteHosts*(config: KosmoConfig, root: string): seq[string] =
+  ## Hosts connected from any workspace, starting with those of `root`.
+  for project in config.remoteProjects.getOrDefault(root):
+    if project.host notin result:
+      result.add project.host
+  var others: seq[string]
+  for projects in config.remoteProjects.values:
+    for project in projects:
+      if project.host notin result and project.host notin others:
+        others.add project.host
+  others.sort(cmpIgnoreCase)
+  result.add others
+
+proc recentRemoteProject*(config: KosmoConfig, root, host: string): RemoteProject =
+  ## The latest matching project in this workspace, or a remembered folder on
+  ## the same host from another workspace. Without a host, use this workspace.
+  result = RemoteProject(host: host)
+  for project in config.remoteProjects.getOrDefault(root):
+    if host.len == 0 or project.host == host:
+      return project
+  if host.len > 0:
+    for projects in config.remoteProjects.values:
+      for project in projects:
+        if project.host == host:
+          return project
 
 proc defaultKosmoConfigPath*(): string =
   ## Return the standalone editor's JSON configuration file path.

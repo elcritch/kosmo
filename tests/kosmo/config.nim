@@ -3,7 +3,7 @@ import std/[json, os, strutils, tables, tempfiles, unittest]
 import merenda/foundation/backrefs
 import merenda/nimkit
 import kosmo
-import pkg/kosmo/cli
+import pkg/kosmo/[agentdefaults, cli]
 import fixtures/ui
 
 suite "Kosmo configuration":
@@ -414,6 +414,65 @@ suite "Kosmo configuration":
       config.recordRemoteProject("work", RemoteProject(host: "dev", path: $i))
     check config.remoteProjects["work"].len == RecentRemoteProjectLimit
     check first notin config.remoteProjects["work"]
+
+  test "SSH hosts connected from one workspace are offered in every other":
+    var config: KosmoConfig
+    let
+      dev = RemoteProject(host: "dev", path: "~/a", direct: true)
+      zed = RemoteProject(host: "zed", path: "~/z")
+    config.recordRemoteProject("work", dev)
+    config.recordRemoteProject("work", RemoteProject(host: "me@box", path: "~/b"))
+    config.recordRemoteProject("personal", zed)
+    check config.knownRemoteHosts("personal") == @["zed", "dev", "me@box"]
+    check config.knownRemoteHosts("elsewhere") == @["dev", "me@box", "zed"]
+    check config.recentRemoteProject("elsewhere", "dev") == dev
+    check config.recentRemoteProject("personal", "") == zed
+    check config.recentRemoteProject("elsewhere", "") == RemoteProject()
+    check config.recentRemoteProject("work", "new") == RemoteProject(host: "new")
+
+  test "saving preferences keeps SSH history added after the window opened":
+    let
+      root = createTempDir("kosmo-settings-ssh-history-", "")
+      path = root / "config.json"
+      app = newApplication("SSH history settings")
+      manager = newKosmoWindowManager(app, configPath = path)
+      frontend = newKosmoApplication(manager, monitorsGitStatus = false)
+    defer:
+      manager.close()
+      removeDir(root)
+    var config = loadKosmoConfig(path)
+    config.recordRemoteProject("other", RemoteProject(host: "dev", path: "~/src"))
+    require config.saveKosmoConfig(path)
+
+    frontend.preferEditorPanes = false
+    let saved = loadKosmoConfig(path)
+    check not saved.preferEditorPanes
+    check saved.knownRemoteHosts("work") == @["dev"]
+
+  test "agent defaults are separate for each device and client":
+    let root = createTempDir("kosmo-agent-defaults-", "")
+    defer:
+      removeDir(root)
+    let path = agentDefaultsPath(root / "new" / "config.json")
+    check AgentDefaults(path: path, host: "").load(apClaude) == TurnSettings()
+    let
+      here = TurnSettings(model: "opus", effort: "high", access: "plan")
+      there = TurnSettings(model: "sonnet", access: "acceptEdits")
+      codex = TurnSettings(access: "workspace-write", serviceTier: "fast")
+    require AgentDefaults(path: path, host: "").save(apClaude, here)
+    require AgentDefaults(path: path, host: "local").save(apClaude, there)
+    require AgentDefaults(path: path, host: "").save(apCodex, codex)
+    check AgentDefaults(path: path, host: "").load(apClaude) == here
+    check AgentDefaults(path: path, host: "local").load(apClaude) == there
+    check AgentDefaults(path: path, host: "").load(apCodex) == codex
+    check AgentDefaults(path: path, host: "local").load(apCodex) == TurnSettings()
+    # Another client's permission level is dropped, the rest is kept.
+    require AgentDefaults(path: path, host: "").save(apClaude, codex)
+    check AgentDefaults(path: path, host: "").load(apClaude) ==
+      TurnSettings(serviceTier: "fast")
+    writeFile(path, "{broken")
+    check AgentDefaults(path: path, host: "").load(apCodex) == TurnSettings()
+    check not AgentDefaults(path: agentDefaultsPath("")).save(apCodex, codex)
 
   test "older and partial configurations retain preferences and default indentation":
     let

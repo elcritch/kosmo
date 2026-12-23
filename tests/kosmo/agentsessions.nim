@@ -151,6 +151,103 @@ suite "Agent sessions":
     check find("Recent Remote Projects").isNil
     check find("SSH Hosts").submenu()[0].title() == "○ new…"
     check requests.len == 3
+    # Hosts connected before come first, and are not listed twice.
+    choices.known = @["me@box", "new"]
+    choices.hosts = @["new", "other"]
+    menu.open()
+    menu.close()
+    var titles: seq[string]
+    for item in find("SSH Hosts").submenu().items():
+      titles.add item.title()
+    check titles.len == 4
+    check titles[0 .. 1] == @["○ me@box…", "○ new…"]
+    check titles[3] == "○ other…"
+
+  test "submenus in the agent toolbar open inside the chat window":
+    # A popup window would clip its submenus to its own width.
+    let
+      window = newWindow("Agent menus", frame = rect(0, 0, 1000, 600))
+      picker = AgentRemotePicker(
+        destinations: proc(): AgentDestinations =
+          AgentDestinations(hosts: @["work"]),
+        select: proc(project: RemoteProject) =
+          discard,
+      )
+      panel = newKosmoAgentPanel("/work", reads = false, remotePicker = picker)
+    defer:
+      panel.close()
+      window.close()
+    window.setContentView(panel)
+    panel.layoutSubtreeIfNeeded()
+    check panel.modelButton.popupPresentation() == ppInline
+    panel.profileButton.openPopup()
+    require panel.profileButton.popupOpen()
+    var popup: View
+    for view in panel.subviews():
+      if view of PopupListView:
+        popup = view
+    require not popup.isNil
+    check popup.frame().size.height > 0
+    panel.profileButton.closePopup()
+
+  test "new chats start with the last choices on this device":
+    let dir = createTempDir("kosmo-agent-choices-", "")
+    defer:
+      removeDir(dir)
+    let defaults = AgentDefaults(path: dir / "agent-defaults.json")
+    require defaults.save(apCodex, TurnSettings(effort: "high", access: "read-only"))
+    proc pick(button: PopupMenuButton, title: string): bool =
+      for item in button.menu().items():
+        if item.title() == title:
+          return item.perform(button)
+
+    proc chat(id: string): AgentSession =
+      AgentSession(
+        provider: apClaude,
+        id: id,
+        settings: TurnSettings(model: "sonnet", effort: "low"),
+      )
+
+    let panel = newKosmoAgentPanel("/work", reads = false, defaults = defaults)
+    defer:
+      panel.close()
+    panel.applySessions(@[], chat("first"))
+    check panel.modelButton.title == "Sonnet"
+    check panel.effortButton.title == "Low"
+    require panel.accessButton.pick("Plan")
+    check defaults.load(apClaude) == TurnSettings(access: "plan")
+    check defaults.load(apCodex) == TurnSettings(effort: "high", access: "read-only")
+
+    # An existing chat keeps its own model but starts with the last permissions.
+    panel.applySessions(@[], chat("second"))
+    check panel.modelButton.title == "Sonnet"
+    check panel.accessButton.title == "Plan"
+    require panel.modelButton.pick("Opus")
+    require panel.accessButton.pick("Bypass permissions")
+    # Going back must not give the first chat the second one's permissions.
+    panel.applySessions(@[], chat("first"))
+    check panel.accessButton.title == "Plan"
+
+    let blank = newKosmoAgentPanel(
+      "/other", reads = false, filter = afClaude, defaults = defaults
+    )
+    defer:
+      blank.close()
+    check blank.modelButton.title == "Opus"
+    check blank.accessButton.title == "Bypass permissions"
+    let other = newKosmoAgentPanel("/other", reads = false, defaults = defaults)
+    defer:
+      other.close()
+    check other.effortButton.title == "High"
+    check other.accessButton.title == "Read only"
+    # Choosing the provider default forgets the saved choice.
+    require other.effortButton.menu()[0].perform(other)
+    check defaults.load(apCodex) == TurnSettings(access: "read-only")
+    for item in other.optionsMenu().items():
+      if item.title() == "Use Provider Defaults":
+        require item.perform(other)
+    check defaults.load(apCodex) == TurnSettings()
+    check defaults.load(apClaude).model == "opus"
 
   test "dragging the history split resizes the transcript and composer together":
     let

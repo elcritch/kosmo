@@ -568,6 +568,69 @@ suite "Kosmo live chat":
             kill(Pid(pid), 0) == -1 and errno == ESRCH
         )
 
+  test "a forced restart ends the client and the next message resumes the chat":
+    proc option(panel: KosmoAgentPanel, title: string): MenuItem =
+      for item in panel.optionsMenu().items():
+        if item.title() == title:
+          return item
+
+    for provider in AgentProvider:
+      withLocalClients:
+        check not panel.option("Force Restart Agent").enabled
+        panel.startNewChat(provider)
+        panel.composer.stringValue = "initial"
+        require panel.sendMessage()
+        require panel.waitForReply()
+        require panel.sending
+        let
+          id = panel.session.id
+          pid = parseFile(project / "request.json")["pid"].getInt()
+        require id.len > 0
+        panel.composer.stringValue = "queued"
+        require panel.sendMessage(queue = true)
+        if provider == apCodex:
+          # A killed client leaves its turn open in the transcript.
+          let folder = project / "codex" / "sessions"
+          createDir(folder)
+          writeFile(
+            folder / "live.jsonl",
+            $(%*{"type": "session_meta", "payload": {"id": id, "cwd": project}}) & "\n" &
+              """{"type":"event_msg","payload":{"type":"task_started","turn_id":"begin"}}""" &
+              "\n" &
+              """{"type":"event_msg","payload":{"type":"user_message","message":"initial"}}""" &
+              "\n",
+          )
+        check not panel.option("End Background Work").enabled
+        let restart = panel.option("Force Restart Agent")
+        require restart.enabled
+        require restart.perform(panel)
+        check not panel.sending
+        check "Your next message starts it again" in panel.liveStatus
+        when defined(posix):
+          require panel.waitUntil(
+            proc(): bool =
+              posix.kill(Pid(pid), 0) != 0
+          )
+        require panel.waitForAgentSessions()
+        check panel.session.id == id
+        check panel.sendButton.title == "Send"
+        check not panel.resumeButton.isHidden
+        check not panel.option("Force Restart Agent").enabled
+
+        writeFile(project / "agent-finish", "")
+        require panel.resumeButton.sendAction()
+        require panel.waitUntil(
+          proc(): bool =
+            not panel.sending and panel.pendingTable.isHidden
+        )
+        let request = parseFile(project / "request.json")
+        check request["prompt"].getStr() == "queued"
+        check request["pid"].getInt() != pid
+        check panel.session.id == id
+        if provider == apClaude:
+          let args = request["args"].to(seq[string])
+          check args[^2 .. ^1] == @["--resume", id]
+
   test "the history menu stops a chat or ends its background work from another chat":
     withLocalClients:
       proc enabledTitles(menu: Menu): seq[string] =
@@ -912,6 +975,10 @@ suite "Kosmo live chat":
         check not panel.priorityButton.isHidden
         check panel.priorityButton.frame().maxY < panel.steerButton.frame().minY
         check panel.steerButton.frame().maxX < panel.sendButton.frame().minX
+        let options = panel.optionsButton.frame()
+        check panel.priorityButton.frame().maxX < options.minX
+        check options.minY == panel.priorityButton.frame().minY
+        check options.maxX == panel.sendButton.frame().maxX
       require panel.waitForReply()
       check panel.session.id == "codex-123"
       check panel.session.prompts[^1].text == message

@@ -18,6 +18,16 @@ proc application*(manager: KosmoWindowManager): nimkit.Application =
     return manager.ownedApplication
   manager.sessionApplication{}
 
+proc reloadRemoteProjects(manager: KosmoWindowManager) =
+  ## Pick up hosts connected from other Kosmo processes.
+  if manager.configPath.len > 0 and fileExists(manager.configPath):
+    manager.config.remoteProjects = loadKosmoConfig(manager.configPath).remoteProjects
+
+proc savePreferences(manager: KosmoWindowManager): bool =
+  # Saving appearance or editor settings must keep the latest SSH history.
+  manager.reloadRemoteProjects()
+  manager.config.saveKosmoConfig(manager.configPath)
+
 proc sessionAppearanceChanged(notification: nimkit.Notification)
 proc releaseTerminatingSessions(notification: nimkit.Notification)
 
@@ -287,7 +297,7 @@ proc `preferEditorPanes=`*(frontend: KosmoApplication, enabled: bool) =
         target.xPreferEditorPanes = enabled
         if not target.xSettingsWindow.isNil:
           target.xSettingsWindow.preferEditorPanes = enabled
-    discard manager.config.saveKosmoConfig(manager.configPath)
+    discard manager.savePreferences()
 
 func terminalOptionAsMeta*(frontend: KosmoApplication): bool =
   ## Return whether Kosmo terminals use Option/Alt as the Meta modifier.
@@ -323,7 +333,7 @@ proc `terminalInputPolicy=`*(
     for target in manager.frontends:
       if not target.xClosed:
         target.applyTerminalInputPolicy(policy)
-    discard manager.config.saveKosmoConfig(manager.configPath)
+    discard manager.savePreferences()
 
 proc applyTerminalOptionAsMeta(frontend: KosmoApplication, enabled: bool) =
   frontend.xTerminalOptionAsMeta = enabled
@@ -348,7 +358,7 @@ proc `terminalOptionAsMeta=`*(frontend: KosmoApplication, enabled: bool) =
     for target in manager.frontends:
       if not target.xClosed:
         target.applyTerminalOptionAsMeta(enabled)
-    discard manager.config.saveKosmoConfig(manager.configPath)
+    discard manager.savePreferences()
 
 func justifyMarkdown*(frontend: KosmoApplication): bool =
   ## Return whether Markdown readers justify paragraphs with optimal breaking.
@@ -382,7 +392,7 @@ proc `justifyMarkdown=`*(frontend: KosmoApplication, enabled: bool) =
     for target in manager.frontends:
       if not target.xClosed:
         target.applyJustifyMarkdown(enabled)
-    discard manager.config.saveKosmoConfig(manager.configPath)
+    discard manager.savePreferences()
 
 func terminalLinksEnabled*(frontend: KosmoApplication): bool =
   ## Return whether modifier-hover and modifier-click terminal links are enabled.
@@ -489,7 +499,7 @@ proc storeInterfaceStyle(frontend: KosmoApplication, style: KosmoInterfaceStyle)
   manager.config.storeKosmoInterfaceStyle(style)
   manager.syncTextThemeAppearance()
   manager.refreshInterfaceAppearance()
-  manager.configPath.len == 0 or manager.config.saveKosmoConfig(manager.configPath)
+  manager.configPath.len == 0 or manager.savePreferences()
 
 proc `interfaceStyle=`*(frontend: KosmoApplication, style: KosmoInterfaceStyle) =
   ## Apply and persist a Kosmo-only theme and fonts without changing the
@@ -628,7 +638,7 @@ proc setTheme(
         break
   if result and not frontend.xWindowManager.isNil:
     let manager = frontend.xWindowManager{}
-    discard manager.config.saveKosmoConfig(manager.configPath)
+    discard manager.savePreferences()
     manager.syncThemePanels()
 
 proc setMoeTheme*(frontend: KosmoApplication, identifier: string): bool =
@@ -685,7 +695,7 @@ proc storeTextThemePreferences(
     manager.applyTextThemeDefaults(previous)
   manager.syncThemePanels()
   if manager.configPath.len > 0:
-    return manager.config.saveKosmoConfig(manager.configPath)
+    return manager.savePreferences()
   result = true
 
 proc findNestedMenuItem(menu: nimkit.Menu, identifier: string): nimkit.MenuItem =
@@ -829,7 +839,7 @@ protocol KosmoNimdexSettingsTargetMethods of KosmoNimdexSettingsDelegate:
     let manager = delegate.manager{}
     if not manager.isNil:
       manager.config.nimdexAutoStart = enabled
-      discard manager.config.saveKosmoConfig(manager.configPath)
+      discard manager.savePreferences()
 
   method nimdexSettingsStatus(delegate: KosmoNimdexSettingsTarget): string =
     let controller = delegate.controller{}
@@ -850,8 +860,7 @@ protocol KosmoNimdexSettingsTargetMethods of KosmoNimdexSettingsDelegate:
     let manager = delegate.manager{}
     if result.len == 0 and not manager.isNil:
       manager.config.nimLspCommand = command
-      if not manager.config.saveKosmoConfig(manager.configPath) and
-          manager.configPath.len > 0:
+      if not manager.savePreferences() and manager.configPath.len > 0:
         return "Connecting; could not save the setting."
 
 proc changeJustifyMarkdown(
@@ -1600,6 +1609,7 @@ proc trackRemoteProject(
   let record = proc() =
     if not owner.isNil:
       let manager = owner{}
+      manager.reloadRemoteProjects()
       manager.config.recordRemoteProject(root, project, remember)
       discard manager.config.saveKosmoConfig(manager.configPath)
   panel.onRemoteReady = nil
@@ -1617,10 +1627,9 @@ proc connectAgentProject(
     return
   var previous = choice
   if not frontend.xWindowManager.isNil:
-    for project in frontend.xWindowManager{}.config.remoteProjects.getOrDefault(root):
-      if choice.host.len == 0 or project.host == choice.host:
-        previous = project
-        break
+    let manager = frontend.xWindowManager{}
+    manager.reloadRemoteProjects()
+    previous = manager.config.recentRemoteProject(root, choice.host)
   let
     alert = nimkit.newAlert(
       "Connect via SSH",
@@ -1685,19 +1694,24 @@ proc agentRemotePicker(frontend: KosmoApplication, root: string): AgentRemotePic
       result.hosts = configuredSshHosts()
       let frontend = owner{}
       if not frontend.xWindowManager.isNil:
-        result.recent =
-          frontend.xWindowManager{}.config.remoteProjects.getOrDefault(root)
+        let manager = frontend.xWindowManager{}
+        manager.reloadRemoteProjects()
+        result.recent = manager.config.remoteProjects.getOrDefault(root)
+        result.known = manager.config.knownRemoteHosts(root)
       # Connection indicators reflect open tabs only. Never probe an alias.
       for (_, _, panel) in frontend.agentDocuments():
         let remote = panel.remoteConnection
         if not remote.isNil and remote.mode in {persistent, direct}:
           result.connected.add remote.project
+          if remote.project.host notin result.known:
+            result.known.add remote.project.host
     result.select = proc(project: RemoteProject) =
       if not owner.isNil:
         owner{}.connectAgentProject(root, project)
     result.clearHistory = proc() =
       if not owner.isNil and not owner{}.xWindowManager.isNil:
         let manager = owner{}.xWindowManager{}
+        manager.reloadRemoteProjects()
         manager.config.remoteProjects.del(root)
         discard manager.config.saveKosmoConfig(manager.configPath)
 
@@ -1773,6 +1787,9 @@ proc openAgentSessions(
     discard alert.window.makeFirstResponder(folder)
     if frontend.application.runModal(alert) == alert.buttonResponse(1):
       result = strutils.strip(folder.text())
+  var defaults = AgentDefaults(host: remote.host)
+  if not frontend.xWindowManager.isNil:
+    defaults.path = frontend.xWindowManager{}.configPath.agentDefaultsPath()
   let panel = newKosmoAgentPanel(
     (if isRemote: remote.path else: root),
     group.pane.markdownControls.markdownPresentationStyle(KosmoThemeTarget.Markdown),
@@ -1782,6 +1799,7 @@ proc openAgentSessions(
     remote = remote,
     remotePicker = frontend.agentRemotePicker(root),
     chooseDirectory = chooseDirectory,
+    defaults = defaults,
   )
   if isRemote:
     frontend.trackRemoteProject(panel, root, remote, remember)
@@ -1826,7 +1844,7 @@ proc openAgentSessions(
       manager.config.agentClaudeDirectory = chosen
     of apCodex:
       manager.config.agentCodexHome = chosen
-    discard manager.config.saveKosmoConfig(manager.configPath)
+    discard manager.savePreferences()
   if controller.openPaneDocument(group, document):
     return true
   panel.close()
@@ -2366,6 +2384,7 @@ proc saveMerendaSettings(
 ): bool =
   if manager.isNil or manager.configPath.len == 0:
     return
+  manager.reloadRemoteProjects()
   var config = manager.config
   config.merendaTheme = settings.theme
   config.merendaFont = settings.appearance.persistedFontName(nimkit.frUI)
