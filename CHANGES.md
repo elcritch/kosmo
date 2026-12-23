@@ -1,5 +1,11 @@
 # Changes
 
+## 1.2.1
+
+- Keep Claude Code background subagents active across follow-up messages.
+  Update `kosmo-remote` on SSH hosts to get the same fix there.
+- Request background windows for native tests when Merenda supports it.
+
 ## 1.2.0
 
 - Claude Code shows five-hour and weekly account usage when available.

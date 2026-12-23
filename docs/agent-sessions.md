@@ -52,7 +52,7 @@ agent and profile, then click **New** or open an existing conversation.
    The script downloads the latest Kosmo archive for the host, verifies
    its SHA-256 checksum and installs only `~/.local/bin/kosmo-remote`.
    To match a specific desktop release, use
-   `ssh myhost 'KOSMO_VERSION=v1.2.0 sh -s' < install_remote.sh`.
+   `ssh myhost 'KOSMO_VERSION=v1.2.1 sh -s' < install_remote.sh`.
    You can also extract `kosmo-remote` from the matching archive manually.
 
    To build it from a checkout with Atlas dependencies installed, run
@@ -204,9 +204,11 @@ only allows queuing, the button shows **Queue**.
 - Codex subagents and background commands can outlive the turn that started
   them, and so can Claude Code background tasks. Kosmo keeps the client
   running until they finish and shows what still runs next to the message
-  box, such as `1 subagent working…`. A follow-up in that chat reuses the
-  same client. Choose **End Background Work** from the chat's menu in the
-  history to end the client early.
+  box, such as `1 subagent working…`. With the same launch settings, a
+  follow-up reuses the client and keeps tracking the subagents it started.
+  For SSH chats, update `kosmo-remote` on the host as well.
+  Choose **End Background Work** from the chat's menu in the history to
+  end the client early.
 
 For chats started elsewhere, Kosmo can steer or stop a Codex turn when
 the shared local server owns it and Kosmo knows its turn ID. If it is
