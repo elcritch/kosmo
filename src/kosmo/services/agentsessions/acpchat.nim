@@ -33,6 +33,9 @@ type
     inbox: ptr AcpInbox
     session*: AcpSession
     primary, steering: PromptHandle
+    injection: ExtensionHandle
+    canInject: bool
+    injecting*: bool
     primaryPending*, steeringPending*: bool
     provider: AgentProvider
     project, directory: string
@@ -147,6 +150,7 @@ proc `=destroy`(turn: var AcpTurn) =
   turn.close()
   `=destroy`(turn.primary)
   `=destroy`(turn.steering)
+  `=destroy`(turn.injection)
   `=destroy`(turn.session)
   `=destroy`(turn.project)
   `=destroy`(turn.directory)
@@ -196,6 +200,7 @@ proc open(
   let cwd = absolutePath(project)
   turn.client.connect(program.command, program.args, cwd, environment)
   let info = turn.client.initialize(timeoutMs = AcpSetupTimeout)
+  turn.canInject = info.meta{"steering", "supported"}.getBool()
   let resume = info.agentCapabilities{"sessionCapabilities", "resume"}
   turn.session = (
     if sessionId.len == 0:
@@ -283,6 +288,19 @@ proc start*(
   turn.primaryPending = true
 
 proc steer*(turn: var AcpTurn, prompt: string) =
+  if turn.canInject:
+    # Let the original prompt own completion. Never start a detached turn
+    # if it finished while this request was travelling to the adapter.
+    turn.injection = turn.client.startExtension(
+      "_session/steering",
+      %*{
+        "sessionId": turn.session.id,
+        "prompt": [{"type": "text", "text": prompt}],
+        "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+      },
+    )
+    turn.injecting = true
+    return
   turn.steering = turn.session.startSteerPrompt(@[textBlock(prompt)])
   turn.steeringPending = true
 
@@ -297,6 +315,27 @@ proc finishPrimary*(turn: var AcpTurn): Option[PromptResponse] =
     except CatchableError:
       turn.primaryPending = false
       raise
+
+proc finishInjection*(turn: var AcpTurn, expired: bool): bool =
+  ## The injection receipt is independent of the original prompt's result.
+  let response = turn.injection.tryFinishExtension()
+  if response.isNone:
+    if expired:
+      turn.injection = ExtensionHandle()
+      raise newException(
+        IOError, "Steering was not confirmed. Check the chat before retrying."
+      )
+    return
+  case response.get(){"outcome"}.getStr()
+  of "injected":
+    return true
+  of "promptRequired":
+    raise
+      newException(IOError, "The turn finished. Send the follow-up as a new message.")
+  else:
+    raise newException(
+      IOError, "Unexpected steering response. Check the chat before retrying."
+    )
 
 proc finishSteering*(turn: var AcpTurn): Option[PromptResponse] =
   if turn.steeringPending:

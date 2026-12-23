@@ -28,8 +28,9 @@ wildcard and negated patterns. A filled circle (●) means a tab in this
 window is connected. A hollow circle (○) means there is no such connection.
 It says nothing about whether the host is reachable.
 
-Kosmo opens a separate tab labeled with the host. Choose a remote agent
-and profile, then click **New** or open an existing conversation.
+Kosmo opens a separate tab labeled with the host. The session dropdown
+and each remote chat in it show **SSH** and the host name. Choose a remote
+agent and profile, then click **New** or open an existing conversation.
 
 ### Prepare the host
 
@@ -51,7 +52,7 @@ and profile, then click **New** or open an existing conversation.
    The script downloads the latest Kosmo archive for the host, verifies
    its SHA-256 checksum and installs only `~/.local/bin/kosmo-remote`.
    To match a specific desktop release, use
-   `ssh myhost 'KOSMO_VERSION=v1.1.0 sh -s' < install_remote.sh`.
+   `ssh myhost 'KOSMO_VERSION=v1.2.0 sh -s' < install_remote.sh`.
    You can also extract `kosmo-remote` from the matching archive manually.
 
    To build it from a checkout with Atlas dependencies installed, run
@@ -81,6 +82,22 @@ The remote tab shows agent history and recorded diffs. The file browser
 and editor stay local. **Continue in Terminal** runs the remote client
 through SSH.
 
+## Choosing a working directory
+
+Click **New**, then open the session dropdown and choose **Change Working
+Directory…** before sending your first message. You can also change the
+directory for an existing chat once the turn, background work and queue
+have finished. Hover over the session dropdown to see the current folder.
+
+Enter an absolute path, a path relative to the project, or a home path
+such as `~/src/kosmo`. An SSH chat uses the remote home and filesystem.
+Install the matching `kosmo-remote` on the host to enable this command.
+If the folder is missing when you send, Kosmo restores your message.
+
+The choice stays with that chat while the tab is open. It changes where
+the agent runs. The tab still lists the original project's history.
+To browse history in a different project, open that project's agent tab.
+
 ## Sending a message
 
 The message box receives keyboard focus when you open the tab.
@@ -100,8 +117,8 @@ filtered to Claude Code.
   `@agentclientprotocol` package and put its executable on `PATH`, or set
   `KOSMO_CODEX_ACP` or `KOSMO_CLAUDE_ACP` to its path. Without an adapter,
   Kosmo uses the native client. A new chat
-  starts in the tab's project root. A continued chat runs in the directory
-  it started in, if that directory still exists. Sign in to the client
+  defaults to the tab's project root. A continued chat defaults to its
+  original directory if it still exists. Sign in to the client
   first. Sending a message uses that client's account and settings.
 - When the agent asks to run a command or edit a file that its permissions
   don't cover, the request appears at the end of the chat. Choose **Allow**,
@@ -162,8 +179,11 @@ only allows queuing, the button shows **Queue**.
 - **Steer** (Return) sends the message immediately. Codex targets the active
   turn by ID. [Claude Code streaming input](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode)
   lets Claude read follow-ups when it reaches the next opportunity, often
-  after the current tool finishes. A message that crosses the end of a
-  reply may start the next turn.
+  after the current tool finishes. **Follow-up queued in Claude** means
+  the native client has received the message and will take it up when ready.
+  Where supported, Kosmo asks the ACP adapter to inject the message into
+  the active turn. If that turn has just finished, the adapter can return
+  the message to the composer for you to send again.
 - **Queue** (Shift+Return) holds the message in Kosmo. Queued prompts run
   in order, one per turn, after the current task finishes. Steering leaves
   the queue in place.
@@ -173,9 +193,9 @@ only allows queuing, the button shows **Queue**.
   already made remain on disk. If the client rejects a message, Kosmo
   restores it in the composer or puts it at the front of a paused queue
   to protect a newer draft.
-  When Claude confirms the interruption and finishes the turn, Kosmo can
-  keep the process for the next prompt in the same chat with the same
-  settings. Closing the tab releases it.
+  Kosmo can reuse Claude's streaming process after a successful turn or
+  confirmed interruption. Reuse requires the same chat, account, working
+  directory and launch settings. Closing the tab releases the process.
 - Several chats can run at once, including Claude Code and Codex chats
   side by side. Each chat has its own client process. Open another chat or
   start a new one while a turn runs. The turn continues, and its row in the
@@ -241,8 +261,10 @@ at 25% and red at 10%.
 
 - Codex records its limits in its rollouts and reports them during a turn.
   Kosmo reads the rollouts of the chosen account when it lists chats.
-- Claude Code reports its limits only during a turn, so its rings appear
-  after the first turn in the tab.
+- Kosmo asks Claude Code for both windows when it loads or refreshes the
+  model list. Live Claude Code and ACP updates also refresh the rings.
+  A ring stays hidden until the account reports that window. API keys
+  and some third-party providers do not have subscription usage limits.
 
 ## Pending prompts
 
@@ -456,7 +478,8 @@ concurrently, and each owns one client process.
 - `update.rateLimits` holds the limits the client reported during the
   turn. Combine snapshots with `merge`. `client.requestRateLimits(directory)`
   reads the limits recorded in a Codex home. The result arrives through
-  `rateLimitsRead` on `client.catalogs`.
+  `rateLimitsRead(provider, directory, limits)` on `client.catalogs`.
+  The Claude Code model probe can also emit this signal.
 - `agentProfiles(provider)` lists account folders. Pass one as
   `query.codexDirectory` or `query.claudeDirectory`.
 - Call `runner.pollChat(chatStop)` to interrupt a running turn. To leave a

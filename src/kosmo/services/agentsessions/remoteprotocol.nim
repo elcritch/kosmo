@@ -44,6 +44,7 @@ type
     of remoteCheck:
       changed*: bool
     of remoteLimits:
+      limitProvider*: AgentProvider
       directory*: string
       limits*: AgentRateLimits
     of remoteCatalog:
@@ -104,6 +105,7 @@ proc decodeEvent(connection: ProjectConnection, event: JsonNode): RemoteAgentEve
     let hello = event["welcome"].jsonTo(RemoteWelcome)
     connection.mode = (if hello.persistent: persistent else: direct)
     connection.diagnostic = hello.reason
+    connection.cwdHome = event{"cwdHome"}.getStr()
     connection.lastHandle = hello.lastRunner
     return RemoteAgentEvent(kind: remoteHello, welcome: hello)
   case operation
@@ -124,6 +126,10 @@ proc decodeEvent(connection: ProjectConnection, event: JsonNode): RemoteAgentEve
   of "agents.limits":
     RemoteAgentEvent(
       kind: remoteLimits,
+      limitProvider: (
+        if event.hasKey("provider"): event["provider"].jsonTo(AgentProvider)
+        else: apCodex
+      ),
       directory: event["directory"].getStr(),
       limits: event["limits"].jsonTo(AgentRateLimits),
     )

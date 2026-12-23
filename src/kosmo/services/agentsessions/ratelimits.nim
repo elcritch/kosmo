@@ -1,7 +1,7 @@
 ## Remaining five-hour and weekly capacity of Codex and Claude Code accounts.
 ##
 ## Codex reports whole snapshots in its rollout files and through its
-## app-server. Claude Code reports one window at a time in `rate_limit_event`
+## app-server. Claude Code reports individual or combined windows in `rate_limit_event`
 ## messages. Both become an `AgentRateLimits` value that `merge` keeps current.
 import std/[algorithm, json, os, strutils, times]
 from ./codex import codexHome
@@ -171,39 +171,47 @@ func codexRateLimits*(node: JsonNode, observedAt: int64): AgentRateLimits =
   result.planType = snapshot.field("plan_type", "planType").getStr()
   result.observedAt = observedAt
 
+func claudeWindow(info: JsonNode, minutes: int): AgentRateWindow =
+  if info.isNil or info.kind != JObject:
+    return
+  result.windowMinutes = minutes
+  result.resetsAt = info.field("resets_at", "resetsAt").seconds()
+  let utilization = info{"utilization"}
+  if utilization.isNumber:
+    result.known = true
+    result.usedPercent = percent(utilization.getFloat() * 100)
+  elif info{"status"}.getStr() == "rejected":
+    result.known = true
+    result.usedPercent = 100
+
 proc applyClaudeRateLimitEvent*(
     limits: var AgentRateLimits, event: JsonNode, observedAt: int64
 ): bool =
-  ## Apply a Claude Code stream-json `rate_limit_event`, or its
-  ## `rate_limit_info`. Only the five-hour and seven-day windows are tracked;
-  ## model-specific and overage limits are ignored. A rejection without a
-  ## utilization counts as fully used. Returns whether a window changed.
-  var info = event{"rate_limit_info"}
+  ## Accept native stream events and the ACP adapter's _claude/rateLimit.
+  ## The named window may only carry status while unifiedWindows gives
+  ## utilization for both windows. Ignore model-specific and overage pools.
+  var info = event.field("rate_limit_info", "rateLimitInfo")
   if info.isNil:
     info = event
   if info.isNil or info.kind != JObject:
     return
-  var window: AgentRateWindow
-  case info.field("rate_limit_type", "rateLimitType").getStr()
-  of "five_hour":
-    window.windowMinutes = FiveHourMinutes
-  of "seven_day":
-    window.windowMinutes = WeeklyMinutes
-  else:
-    return
-  window.resetsAt = info.field("resets_at", "resetsAt").seconds()
-  let utilization = info{"utilization"}
-  if utilization.isNumber:
-    window.known = true
-    window.usedPercent = percent(utilization.getFloat() * 100)
-  elif info{"status"}.getStr() == "rejected":
-    window.known = true
-    window.usedPercent = 100
+  let windows = info.field("unified_windows", "unifiedWindows")
   var update = AgentRateLimits(observedAt: observedAt)
-  if window.windowMinutes == FiveHourMinutes:
-    update.fiveHour = window
-  else:
-    update.weekly = window
+  let named = info.field("rate_limit_type", "rateLimitType").getStr()
+  for (key, minutes) in [("five_hour", FiveHourMinutes), ("seven_day", WeeklyMinutes)]:
+    var window = claudeWindow(windows{key}, minutes)
+    if named == key:
+      let single = claudeWindow(info, minutes)
+      if single.known:
+        window.known = true
+        window.usedPercent = single.usedPercent
+      if single.resetsAt > 0:
+        window.resetsAt = single.resetsAt
+      window.windowMinutes = minutes
+    if minutes == FiveHourMinutes:
+      update.fiveHour = window
+    else:
+      update.weekly = window
   result = limits.merge(update)
 
 proc unixSeconds(timestamp: string): int64 =
@@ -213,6 +221,26 @@ proc unixSeconds(timestamp: string): int64 =
     result = parse(timestamp[0 .. 18], "yyyy-MM-dd'T'HH:mm:ss", utc()).toTime().toUnix()
   except CatchableError:
     discard
+
+proc claudeUsageLimits*(usage: JsonNode, observedAt: int64): AgentRateLimits =
+  ## get_usage returns percentages and ISO reset times, unlike stream events.
+  let limits = usage{"rate_limits"}
+  for (key, minutes) in [("five_hour", FiveHourMinutes), ("seven_day", WeeklyMinutes)]:
+    let item = limits{key}
+    let used = item{"utilization"}
+    if not used.isNumber:
+      continue
+    let window = AgentRateWindow(
+      known: true,
+      usedPercent: percent(used.getFloat()),
+      windowMinutes: minutes,
+      resetsAt: item{"resets_at"}.getStr().unixSeconds(),
+    )
+    if minutes == FiveHourMinutes:
+      result.fiveHour = window
+    else:
+      result.weekly = window
+  result.observedAt = observedAt
 
 proc numberedDirs(dir: string): seq[string] =
   ## Date folders such as `2026` or `07`, newest first.

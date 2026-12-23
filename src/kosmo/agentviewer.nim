@@ -154,6 +154,9 @@ type
     pendingHeight: float32
     queueButton*, editButton*, removeButton*, resumeButton*: Button
     sessionButton*: PopupMenuButton
+    directoryItem: MenuItem
+    chooseDirectory: proc(current: string): string {.closure.}
+    workingDirectories: Table[AgentKey, string]
     chatSplit*, composerSplit*: SplitView
     initialComposerDividerSet: bool
     historyPane: ChatPane
@@ -201,6 +204,7 @@ type
     checking: bool ## A worker is comparing transcript stamps.
     listingGeneration: uint64
     refreshDeadline, nextPoll: MonoTime
+    cancelChatPoll: proc() {.closure.}
     diffHandler: AgentDiffHandler
     openFileHandler: AgentOpenFileHandler
     webLinkHandler: AgentWebLinkHandler
@@ -675,10 +679,13 @@ proc catalogChanged(
     panel.syncSettings()
 
 proc rateLimitsRead(
-    panel: KosmoAgentPanel, directory: string, limits: AgentRateLimits
+    panel: KosmoAgentPanel,
+    provider: AgentProvider,
+    directory: string,
+    limits: AgentRateLimits,
 ) {.slot.} =
-  if not panel.closed and directory == panel.query.codexDirectory and
-      panel.rateLimits.mgetOrPut((apCodex, directory), AgentRateLimits()).merge(limits):
+  if not panel.closed and directory == panel.profileDirectory(provider) and
+      panel.rateLimits.mgetOrPut((provider, directory), AgentRateLimits()).merge(limits):
     panel.syncRateMeters()
 
 proc syncSubmission(panel: KosmoAgentPanel) =
@@ -809,8 +816,10 @@ proc composerStatus(panel: KosmoAgentPanel): string =
     if panel.pending.editing: "Editing pending prompt"
     elif panel.sendFailed: "Message failed"
     elif panel.sending and panel.live.stopping: "Stopping…"
-    elif panel.sending and panel.live.steerDraft.text.len > 0: "Sending follow-up…"
     elif panel.sending and panel.live.approvals.len > 0: "Waiting for approval"
+    elif panel.sending and panel.live.steerDraft.text.len > 0 and
+      (panel.session.provider != apClaude or panel.live.pendingAction == chatSteer):
+      "Sending follow-up…"
     elif panel.sessionStatus().activity == caWaiting: caWaiting.activityTitle()
     elif not panel.busy() and panel.liveStatus.len == 0 and not panel.live.isNil and
       panel.live.background:
@@ -967,6 +976,21 @@ proc layoutHistory(panel: KosmoAgentPanel, frame: Rect) =
     panel.restoreHistoryDivider = false
   panel.syncHistoryButton()
 
+func workingDirectory*(panel: KosmoAgentPanel): string =
+  ## The launch directory for the displayed chat, independent of the history root.
+  if panel.session.cwd.len > 0: panel.session.cwd else: panel.projectPath
+
+func canChangeDirectory(panel: KosmoAgentPanel): bool =
+  let chat = panel.live
+  not panel.closed and panel.client.isOpen() and not panel.switchingChat and
+    not panel.busy() and (chat.isNil or not chat.background) and
+    panel.pending.prompts.len == 0 and
+    (panel.client.remote.isNil or panel.client.remote.cwdHome.len > 0)
+
+func sshPrefix(panel: KosmoAgentPanel): string =
+  if not panel.client.remote.isNil:
+    result = "SSH " & panel.client.remote.project.host & " · "
+
 proc syncControls(panel: KosmoAgentPanel) =
   discard panel.refreshTurnIdle()
   panel.syncRateMeters()
@@ -1003,10 +1027,13 @@ proc syncControls(panel: KosmoAgentPanel) =
     item.state = (if index == ord(panel.query.filter): bsOn else: bsOff)
   panel.sessionButton.enabled =
     available and (
-      panel.sessions.len > 0 or panel.chats.anyIt(it.session.id.len > 0) or
-      panel.query.selected.id.len > 0
+      not panel.chooseDirectory.isNil or panel.sessions.len > 0 or
+      panel.chats.anyIt(it.session.id.len > 0) or panel.query.selected.id.len > 0
     )
-  panel.sessionButton.title =
+  if not panel.directoryItem.isNil:
+    panel.directoryItem.enabled = panel.canChangeDirectory()
+  panel.sessionButton.toolTip = panel.sshPrefix() & panel.workingDirectory()
+  let sessionTitle =
     if panel.session.id.len == 0:
       (
         if panel.composingNew or panel.sending:
@@ -1017,6 +1044,7 @@ proc syncControls(panel: KosmoAgentPanel) =
       $panel.session.provider & " · " & panel.session.title
     else:
       $panel.session.provider & " · " & panel.session.id
+  panel.sessionButton.title = panel.sshPrefix() & sessionTitle
   panel.syncActivity()
 
 proc revealAction(view: MarkdownView, link: string) =
@@ -1122,7 +1150,8 @@ proc render(panel: KosmoAgentPanel, scroll: ChatScroll = csKeep, reveal = "") =
       else:
         "**New " & $panel.session.provider &
           " chat**\n\nSend a message below to work in " &
-          panel.projectPath.markdownCode() & ". Choose **New chat** to switch agents."
+          panel.workingDirectory().markdownCode() &
+          ". Choose **New chat** to switch agents."
     else:
       let root =
         (if panel.session.cwd.len > 0: panel.session.cwd else: panel.projectPath)
@@ -1264,6 +1293,32 @@ proc continueInTerminal*(panel: KosmoAgentPanel): bool {.discardable.} =
   ## directory the chat started in.
   panel.continueInTerminal(panel.session.key, panel.session.cwd)
 
+proc setWorkingDirectory*(panel: KosmoAgentPanel, path: string): bool =
+  ## Change only this idle chat or draft. Never inspect a remote path locally.
+  if not panel.canChangeDirectory() or path.len == 0 or '\0' in path:
+    return
+  var directory: string
+  let remote = panel.client.remote
+  if remote.isNil:
+    directory = absolutePath(path.expandTilde(), panel.projectPath).normalizedPath()
+    if not dirExists(directory):
+      return
+  elif path == "~" or path.startsWith("~/"):
+    directory = remote.cwdHome.strip(leading = false, chars = {'/'}) & path.substr(1)
+    if directory.len == 0:
+      directory = "/"
+  elif path.startsWith("/"):
+    directory = path
+  else:
+    directory = panel.projectPath.strip(leading = false, chars = {'/'}) & "/" & path
+  panel.pinChat()
+  panel.workingDirectories[panel.session.key] = directory
+  panel.session.cwd = directory
+  if not panel.live.isNil:
+    panel.live.session.cwd = directory
+  panel.render()
+  true
+
 proc rebuildSessionMenu(panel: KosmoAgentPanel) =
   if not panel.menuDirty and panel.menuSelection == panel.query.selected.key and
       panel.menuComposingNew == panel.composingNew:
@@ -1273,7 +1328,9 @@ proc rebuildSessionMenu(panel: KosmoAgentPanel) =
   panel.menuDirty = false
   let menu = panel.sessionButton.menu()
   menu.clear()
-  let latest = newSessionItem(panel, "Follow latest chat", AgentSessionSummary())
+  let latest = newSessionItem(
+    panel, panel.sshPrefix() & "Follow latest chat", AgentSessionSummary()
+  )
   if panel.query.selected.id.len == 0 and not panel.composingNew:
     latest.state = bsOn
   discard menu.add(latest)
@@ -1287,6 +1344,23 @@ proc rebuildSessionMenu(panel: KosmoAgentPanel) =
     ):
       panel.continueInTerminal()
     discard menu.add(item)
+  if not panel.chooseDirectory.isNil:
+    let action = actionSelector(sig"kosmo.changeAgentDirectory")
+    let item = newMenuItem("Change Working Directory…", action)
+    panel.directoryItem = item
+    item.validates = false
+    item.enabled = panel.canChangeDirectory()
+    item.target = newActionTarget(action, panel) do(
+      panel: KosmoAgentPanel, sender: DynamicAgent
+    ):
+      if panel.canChangeDirectory() and not panel.chooseDirectory.isNil:
+        let key = panel.session.key
+        let path = panel.chooseDirectory(panel.workingDirectory())
+        if key == panel.session.key and path.len > 0 and
+            not panel.setWorkingDirectory(path):
+          panel.liveStatus = "Cannot use working directory: " & path
+          panel.syncControls()
+    discard menu.add(item)
   if panel.hasOlder:
     let older = newMenuItem(panel.olderButton.title, panel.olderButton.action)
     older.validates = false
@@ -1296,7 +1370,9 @@ proc rebuildSessionMenu(panel: KosmoAgentPanel) =
     let title =
       (if summary.title.len > 0: summary.title else: summary.id) & " — " &
       summary.modified.displayTime()
-    let item = newSessionItem(panel, ($summary.provider & " · " & title), summary)
+    let item = newSessionItem(
+      panel, panel.sshPrefix() & $summary.provider & " · " & title, summary
+    )
     if panel.query.selected.key == summary.key:
       item.state = bsOn
     discard menu.add(item)
@@ -1492,6 +1568,8 @@ proc displayChat(panel: KosmoAgentPanel, session: AgentSession) =
       panel.drafts[panel.session.key] = (draft, move panel.pending)
   let before = panel.chatSettings()
   panel.session = session
+  if session.key in panel.workingDirectories:
+    panel.session.cwd = panel.workingDirectories[session.key]
   let live = panel.live
   if not live.isNil:
     panel.sendFailed = live.failed
@@ -1693,6 +1771,22 @@ proc pollTranscripts*(panel: KosmoAgentPanel): bool {.discardable.} =
     panel.checking = true
     panel.client.checkForChanges(panel.query, panel.listingGeneration)
 
+proc scheduleChatPoll(panel: KosmoAgentPanel) =
+  ## During live turns drain the pipes between the 100 ms workspace pulses.
+  ## Keep one timer per tab. Idle tabs need only the ordinary workspace pulse.
+  if panel.closed or not panel.cancelChatPoll.isNil or panel.runningChats() == 0:
+    return
+  var owner: backrefs.BackRef[KosmoAgentPanel]
+  owner.target = panel
+  panel.cancelChatPoll = scheduleMainThreadTimer(initDuration(milliseconds = 33)) do():
+    let current = owner{}
+    if current.isNil:
+      return
+    current.cancelChatPoll = nil
+    if not current.closed and current.runningChats() > 0:
+      current.pollTranscripts()
+      current.scheduleChatPoll()
+
 proc handleHookEvent*(panel: KosmoAgentPanel, event: AgentHookEvent): bool =
   ## Record a hook event for this project's sessions. Returns whether the
   ## event belongs to this panel's project.
@@ -1872,6 +1966,9 @@ proc close*(panel: KosmoAgentPanel) {.slot.} =
   panel.cancelArrival()
   panel.stopHistoryAnimation()
   panel.closed = true
+  if not panel.cancelChatPoll.isNil:
+    panel.cancelChatPoll()
+    panel.cancelChatPoll = nil
   panel.drafts.clear()
   panel.pending = PromptQueue()
   panel.pendingTable.dataSource = DynamicAgent(nil)
@@ -1895,6 +1992,7 @@ proc close*(panel: KosmoAgentPanel) {.slot.} =
   panel.openFileHandler = nil
   panel.webLinkHandler = nil
   panel.terminalHandler = nil
+  panel.chooseDirectory = nil
   panel.keyEquivalentHandler = nil
   panel.syncControls()
 
@@ -2562,6 +2660,9 @@ proc chatProgress(panel: KosmoAgentPanel, update: ChatUpdate) {.slot.} =
   if update.sessionId.len > 0 and live.session.id != update.sessionId:
     let previousKey = live.session.key
     live.session.id = update.sessionId
+    var folder: string
+    if panel.workingDirectories.pop(previousKey, folder):
+      panel.workingDirectories[live.session.key] = move folder
     live.session.path = ""
     if live.visible:
       panel.session = live.session
@@ -2741,6 +2842,7 @@ proc welcome(panel: KosmoAgentPanel, hello: RemoteWelcome) =
         id: state.session.id,
         title: state.session.title,
       )
+  panel.scheduleChatPoll()
   panel.catalogsRequested = {}
   panel.catalogsLoaded = {}
   panel.nextRateRead = MonoTime()
@@ -2767,7 +2869,7 @@ proc pollRemote(panel: KosmoAgentPanel) =
     of remoteCheck:
       panel.transcriptsChecked(event.changed, event.generation)
     of remoteLimits:
-      panel.rateLimitsRead(event.directory, event.limits)
+      panel.rateLimitsRead(event.limitProvider, event.directory, event.limits)
     of remoteCatalog:
       panel.catalogChanged(event.provider, event.catalog)
     of remoteUpdate:
@@ -2795,6 +2897,7 @@ proc openChat(panel: KosmoAgentPanel): LiveChat =
   result.started = getTime()
   result.lastUsed = getMonoTime()
   result.running = true
+  panel.scheduleChatPoll()
   result.pumping = result.runner.remote.isNil
   result.stopping = false
   result.failed = false
@@ -2837,6 +2940,7 @@ proc beginPrompt(panel: KosmoAgentPanel, draft: Draft) =
     prompt,
     settings = draft.settings,
     cwd = panel.session.cwd,
+    explicitCwd = panel.session.key in panel.workingDirectories,
   )
 
 proc sendNext(panel: KosmoAgentPanel) =
@@ -3068,6 +3172,7 @@ proc newKosmoAgentPanel*(
     programs: array[AgentProvider, string] = default(array[AgentProvider, string]),
     remote = RemoteProject(),
     remotePicker = AgentRemotePicker(),
+    chooseDirectory: proc(current: string): string {.closure.} = nil,
 ): KosmoAgentPanel =
   ## Show the agent sessions recorded for `projectPath`. With `reads`
   ## disabled, the panel only displays sessions passed to `applySessions`.
@@ -3109,6 +3214,7 @@ proc newKosmoAgentPanel*(
     workingIndicator: newChatSpinner("kosmo.agent.working"),
     projectPath: projectPath,
     remotePicker: remotePicker,
+    chooseDirectory: chooseDirectory,
     loading: reads,
     switchingChat: reads,
     menuDirty: true,

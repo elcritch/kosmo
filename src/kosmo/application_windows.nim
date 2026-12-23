@@ -1750,6 +1750,29 @@ proc openAgentSessions(
       if chosen.len > 0 and dirExists(chosen):
         directories[provider] = chosen
   let weakFrontend = frontend.xWindowLifecycle.frontend
+  let chooseDirectory = proc(current: string): string =
+    if weakFrontend.isNil:
+      return
+    let
+      frontend = weakFrontend{}
+      location = (if isRemote: " on " & remote.host else: "")
+      alert = nimkit.newAlert(
+        "Change Working Directory",
+        "Enter an existing folder" & location &
+          " for this chat. Relative paths start at the project folder.",
+        buttons = ["Cancel", "Apply"],
+      )
+      folder = nimkit.newTextField(current)
+    defer:
+      alert.window.close()
+    frontend.window.attachDialog(alert.window)
+    alert.window.frame =
+      nimkit.rect(alert.window.frame().origin, nimkit.initSize(500, 220))
+    alert.accessoryView = folder
+    discard alert.rebuildAlertView()
+    discard alert.window.makeFirstResponder(folder)
+    if frontend.application.runModal(alert) == alert.buttonResponse(1):
+      result = strutils.strip(folder.text())
   let panel = newKosmoAgentPanel(
     (if isRemote: remote.path else: root),
     group.pane.markdownControls.markdownPresentationStyle(KosmoThemeTarget.Markdown),
@@ -1758,6 +1781,7 @@ proc openAgentSessions(
     filter = filter.get(afAll),
     remote = remote,
     remotePicker = frontend.agentRemotePicker(root),
+    chooseDirectory = chooseDirectory,
   )
   if isRemote:
     frontend.trackRemoteProject(panel, root, remote, remember)

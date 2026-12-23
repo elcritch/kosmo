@@ -28,7 +28,7 @@ type
   ChatRequest* = object
     action*: ChatAction
     settings*: TurnSettings
-    external*: bool
+    external*, explicitCwd*: bool
     turnId*: string
     provider*: AgentProvider
     project*, directory*, program*, sessionId*, prompt*: string
@@ -92,6 +92,7 @@ type
     turnId, steer, steerId, lastClaudeId: string
     interruptId: string
     interruptConfirmed, interruptedResult, idleClaude, claudeBackgroundTasks: bool
+    claudeStreaming, steerQueued: bool
     deadline: MonoTime
     promptNumber, steerRequest: int
     changes: seq[LiveChange]
@@ -181,13 +182,19 @@ proc messageId(): string =
     result.add b.toHex(2).toLowerAscii()
 
 proc sendClaude(turn: var LiveTurn, prompt, uuid: string) =
-  turn.send %*{
+  var message = %*{
     "type": "user",
     "uuid": uuid,
     "session_id": turn.update.sessionId,
     "message": {"role": "user", "content": prompt},
     "parent_tool_use_id": nil,
   }
+
+  if uuid == turn.steerId:
+    # Fold in at the next tool boundary. An open permission request must
+    # survive steering, so wait for that cycle to finish in that case.
+    message["priority"] = %(if turn.approvals.len > 0: "later" else: "next")
+  turn.send(message)
 
 func codexAccess(access: string): tuple[sandbox, approvals: string] =
   ## Match the Codex CLI's permission presets.
@@ -208,6 +215,8 @@ proc openThreadParams(request: ChatRequest): JsonNode =
     else:
       %*{"cwd": request.project}
   )
+  if request.explicitCwd:
+    result["cwd"] = %request.project
   let (sandbox, approvals) = codexAccess(request.settings.access)
   if sandbox.len > 0:
     result["sandbox"] = %sandbox
@@ -216,6 +225,8 @@ proc openThreadParams(request: ChatRequest): JsonNode =
 proc startCodexTurn(turn: var LiveTurn, thread: string) =
   let params =
     %*{"threadId": thread, "input": [{"type": "text", "text": turn.request.prompt}]}
+  if turn.request.explicitCwd:
+    params["cwd"] = %turn.request.project
   if turn.request.settings.model.len > 0:
     params["model"] = %turn.request.settings.model
   if turn.request.settings.effort.len > 0:
@@ -236,7 +247,7 @@ func continues(turn: LiveTurn, request: ChatRequest): bool =
   request.provider == turn.provider and request.sessionId.len > 0 and
     request.sessionId == turn.update.sessionId and
     request.directory == turn.request.directory and
-    request.program == turn.request.program
+    request.project == turn.request.project and request.program == turn.request.program
 
 func backgroundWork(turn: LiveTurn): string =
   ## What the kept client still does for this chat after its turn, if anything.
@@ -285,6 +296,7 @@ proc start(turn: var LiveTurn, request: ChatRequest, sharedServer = false) =
     commands = move turn.commands
     approvals = move turn.approvals # Background requests, such as a subagent's.
   turn = LiveTurn(
+    claudeStreaming: reuse and turn.claudeStreaming,
     child: move child,
     provider: request.provider,
     request: request,
@@ -418,6 +430,7 @@ proc applyChatUpdate*(history: var AgentHistory, update: ChatUpdate) =
 
 proc acceptSteer(turn: var LiveTurn) =
   turn.update.steered = true
+  turn.steerQueued = false
   if turn.request.external:
     turn.update.done = true
   else:
@@ -497,6 +510,15 @@ when AcpSupported:
   proc pumpAcp(turn: var LiveTurn) =
     # A completed handoff ends the earlier prompt before the new reply is applied.
     let primary = turn.acp.finishPrimary()
+    if turn.acp.injecting:
+      try:
+        if turn.acp.finishInjection(getMonoTime() >= turn.deadline):
+          turn.acp.injecting = false
+          turn.acceptSteer()
+      except CatchableError as error:
+        turn.acp.injecting = false
+        turn.update.controlError = error.msg
+        turn.steer = ""
     var steering: Option[PromptResponse]
     try:
       steering = turn.acp.finishSteering()
@@ -524,6 +546,13 @@ when AcpSupported:
         let update = parseUpdate(parseJson(event.msg.update))
         if update.sessionId != turn.update.sessionId:
           continue
+        if turn.provider == apClaude:
+          for meta in [update.meta, update.outerMeta]:
+            let info = meta{"_claude/rateLimit"}
+            if not info.isNil:
+              discard turn.update.rateLimits.applyClaudeRateLimitEvent(
+                info, getTime().toUnix()
+              )
         case update.kind
         of agentMessageChunk:
           if update.content.kind == textContent:
@@ -536,7 +565,8 @@ when AcpSupported:
     keepItIf(turn.acpApprovals, it.isPending())
     if turn.acpApprovals.len != approvalCount:
       turn.update.approvalsChanged = true
-    if drained and not turn.acp.primaryPending and not turn.acp.steeringPending:
+    if drained and not turn.acp.primaryPending and not turn.acp.steeringPending and
+        not turn.acp.injecting:
       let response = turn.acpCompletion
       if response.isSome:
         turn.update.stopped = turn.stopping or response.get().stopReason == cancelled
@@ -569,9 +599,12 @@ when AcpSupported:
       turn.update.sessionId = turn.acp.session.id
       turn.update.activity = "Working"
     of chatSteer:
-      if not turn.acp.steeringPending and not turn.stopping:
+      if turn.acp.steeringPending or turn.acp.injecting or turn.stopping:
+        turn.update.controlError = "Another follow-up is still pending."
+      else:
         try:
           turn.acp.steer(request.prompt)
+          turn.deadline = getMonoTime() + ControlTimeout
           turn.steer = request.prompt
         except CatchableError as error:
           turn.update.controlError = error.msg
@@ -1004,11 +1037,30 @@ proc claudeEvent(turn: var LiveTurn, event: JsonNode) =
       discard
     return
   turn.update.sessionId = event{"session_id"}.getStr(turn.update.sessionId)
+  if kind == "command_lifecycle" and turn.steerId.len > 0 and
+      event{"command_uuid"}.getStr() == turn.steerId:
+    case event{"state"}.getStr()
+    of "queued":
+      # Claude owns the message, but text still belongs to the previous reply.
+      turn.steerQueued = true
+    of "started":
+      turn.acceptSteer()
+    of "cancelled":
+      turn.update.controlError = "Claude cancelled the follow-up."
+      turn.steer = ""
+      turn.steerId = ""
+      turn.steerQueued = false
+      turn.controlSent = false
+    else:
+      discard
+    return
   # The CLI can acknowledge input in system/init before replaying the
   # user message. Some versions report the IDs only on a result.
   let ids = event{"user_message_uuids"}
+  let singleId = event{"user_message_uuid"}.getStr()
   if turn.steerId.len > 0 and (
     (ids != nil and ids.kind == JArray and ids.contains(%turn.steerId)) or
+    singleId == turn.steerId or
     (kind == "user" and event{"uuid"}.getStr() == turn.steerId)
   ):
     turn.acceptSteer()
@@ -1016,6 +1068,10 @@ proc claudeEvent(turn: var LiveTurn, event: JsonNode) =
   of "system":
     case event{"subtype"}.getStr()
     of "init":
+      # Current streaming clients advertise capabilities and accept more
+      # input after a result. Older one-shot wrappers may exit immediately.
+      if event.hasKey("capabilities"):
+        turn.claudeStreaming = true
       turn.update.settings.model = event{"model"}.getStr()
       turn.update.settings.effort = turn.request.settings.effort
     of "background_tasks_changed":
@@ -1066,9 +1122,12 @@ proc claudeEvent(turn: var LiveTurn, event: JsonNode) =
       # A follow-up can cross the result of the preceding Claude message.
       if turn.steer.len > 0:
         return
-      if turn.lastClaudeId.len > 0 and ids != nil and ids.kind == JArray and ids.len > 0 and
-          not ids.contains(%turn.lastClaudeId):
-        return
+      if turn.lastClaudeId.len > 0:
+        if ids != nil and ids.kind == JArray and ids.len > 0:
+          if not ids.contains(%turn.lastClaudeId):
+            return
+        elif singleId.len > 0 and singleId != turn.lastClaudeId:
+          return
     turn.update.done = true
     if event{"is_error"}.getBool() or event{"subtype"}.getStr("success") != "success":
       turn.update.error = event{"result"}.getStr("Claude Code failed to reply")
@@ -1276,6 +1335,11 @@ proc advance*(turn: var LiveTurn, request: ChatRequest): ChatUpdate =
       turn.acpApprovals.setLen(0)
       turn.update.approvalsChanged = true
   result = turn.update
+  if turn.provider == apClaude and turn.steer.len > 0 and not result.done:
+    result.activity = (
+      if turn.steerQueued: "Follow-up queued in Claude"
+      else: "Waiting for Claude to confirm follow-up"
+    )
   # Only forward fresh windows. Replaying a previous poll can overwrite a
   # newer reading from another chat on the same account.
   turn.update.rateLimits = AgentRateLimits()
@@ -1309,7 +1373,8 @@ proc advance*(turn: var LiveTurn, request: ChatRequest): ChatUpdate =
     result.error = result.error.strip().truncated(1024)
     when AcpSupported:
       if usesAcp and request.action != chatClose and result.error.len == 0 and
-          not turn.acp.primaryPending and not turn.acp.steeringPending:
+          not turn.acp.primaryPending and not turn.acp.steeringPending and
+          not turn.acp.injecting:
         turn.idleAcp = true
         return
     if work.len > 0:
@@ -1322,8 +1387,10 @@ proc advance*(turn: var LiveTurn, request: ChatRequest): ChatUpdate =
       result.background = true
       result.backgroundWork = work
       return
-    if request.action != chatClose and turn.interruptConfirmed and turn.interruptedResult and
-        result.error.len == 0 and result.sessionId.len > 0 and turn.steer.len == 0 and
+    if request.action != chatClose and turn.provider == apClaude and (
+      (turn.interruptConfirmed and turn.interruptedResult) or
+      (turn.claudeStreaming and not result.stopped and not turn.stopping)
+    ) and result.error.len == 0 and result.sessionId.len > 0 and turn.steer.len == 0 and
         not turn.claudeBackgroundTasks and turn.input.len == 0 and
         turn.child.process.running():
       turn.idleClaude = true

@@ -111,6 +111,7 @@ proc acpFixture() =
         request,
         %*{
           "protocolVersion": 1,
+          "_meta": {"steering": {"supported": fileExists("inject-steering")}},
           "agentCapabilities":
             {"loadSession": true, "sessionCapabilities": {"resume": {}}},
         },
@@ -123,7 +124,30 @@ proc acpFixture() =
       reply(request, %*{"configOptions": choices()})
     of "session/prompt":
       let prompt = request["params"]["prompt"][0]["text"].getStr()
-      if prompt == "hold":
+      if prompt == "inject":
+        update(
+          %*{
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Holding"},
+            "_meta": {
+              "_claude/rateLimit": {
+                "unifiedWindows": {
+                  "five_hour": {"utilization": 0.21}, "seven_day": {"utilization": 0.17}
+                }
+              }
+            },
+          }
+        )
+        for i in 1 .. 2:
+          let control = readMessage(false)
+          doAssert control["method"].getStr() == "_session/steering"
+          doAssert control{"params", "sessionId"}.getStr() == sessionId
+          doAssert control{"params", "_meta", "steering", "idleBehavior"}.getStr() ==
+            "promptRequired"
+          doAssert control["params"]["prompt"][0]["text"].getStr() == "adjust " & $i
+          reply(control, %*{"outcome": (if i == 1: "injected" else: "promptRequired")})
+        reply(request, %*{"stopReason": "end_turn"})
+      elif prompt == "hold":
         update(
           %*{
             "sessionUpdate": "agent_message_chunk",
@@ -300,7 +324,7 @@ if paramCount() >= 1 and paramStr(1) in ["app-server", "-p"] and
   else:
     let first = readMessage(false)
     if first{"type"}.getStr() == "control_request":
-      # A catalog probe sends only `initialize`.
+      # A configured client can also return both usage windows.
       if not fileExists("claude-models.json"):
         quit(1)
       send(
@@ -309,7 +333,30 @@ if paramCount() >= 1 and paramStr(1) in ["app-server", "-p"] and
           "response": {
             "subtype": "success",
             "request_id": first["request_id"],
-            "response": {"models": parseFile("claude-models.json")},
+            "response": {
+              "models": parseFile("claude-models.json"),
+              "claude_code_version": "2.1.357",
+            },
+          },
+        }
+      )
+      let usage = readMessage(false)
+      doAssert usage{"request", "subtype"}.getStr() == "get_usage"
+      doAssert usage{"request", "skip_behaviors"}.getBool()
+      send(
+        %*{
+          "type": "control_response",
+          "response": {
+            "subtype": "success",
+            "request_id": usage["request_id"],
+            "response": {
+              "rate_limits": {
+                "five_hour":
+                  {"utilization": 36, "resets_at": "2099-12-01T10:00:00.000Z"},
+                "seven_day":
+                  {"utilization": 19, "resets_at": "2099-12-05T10:00:00.000Z"},
+              }
+            },
           },
         }
       )
@@ -491,6 +538,38 @@ if paramCount() >= 1 and paramStr(1) in ["app-server", "-p"] and
       }
     )
   stdout.flushFile()
+  if prompt == "keep streaming":
+    send(
+      %*{
+        "type": "system",
+        "subtype": "init",
+        "session_id": thread,
+        "capabilities": ["interrupt_receipt_v1"],
+      }
+    )
+    send(%*{"type": "result", "subtype": "success"})
+    let next = readMessage(false)
+    writeFile("reused-claude.json", $next)
+    send(%*{"type": "result", "subtype": "success", "result": "Still warm"})
+    quit(0)
+  if prompt == "steer with single id":
+    let next = readMessage(false)
+    doAssert next{"priority"}.getStr() == "next"
+    send(
+      %*{"type": "command_lifecycle", "command_uuid": next["uuid"], "state": "queued"}
+    )
+    waitForFile("start-follow-up")
+    send(
+      %*{
+        "type": "assistant",
+        "user_message_uuid": next["uuid"],
+        "message": {"content": [{"type": "text", "text": "Adjusted"}]},
+      }
+    )
+    send(%*{"type": "result", "subtype": "success", "user_message_uuid": "earlier"})
+    waitForFile("agent-finish")
+    send(%*{"type": "result", "subtype": "success", "user_message_uuid": next["uuid"]})
+    quit(0)
   if prompt == "interrupt Claude in place":
     interruptClaude(resultFirst = true)
     var line: string

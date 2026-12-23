@@ -1,6 +1,6 @@
 ## Run the same session workers as a local tab, independent of the lifetime
 ## of its SSH channel. Only the attached controller receives live deltas.
-import std/[json, jsonutils, strutils, tables, times, monotimes]
+import std/[json, jsonutils, os, strutils, tables, times, monotimes]
 import sigils/[core, threadProxies, threads]
 import kosmo/services/agentsessions
 
@@ -66,9 +66,16 @@ proc catalog(host: AgentHost, provider: AgentProvider, catalog: AgentCatalog) {.
     }
   )
 
-proc limits(host: AgentHost, directory: string, limits: AgentRateLimits) {.slot.} =
+proc limits(
+    host: AgentHost, provider: AgentProvider, directory: string, limits: AgentRateLimits
+) {.slot.} =
   host.send(
-    %*{"method": "agents.limits", "directory": directory, "limits": toJson(limits)}
+    %*{
+      "method": "agents.limits",
+      "provider": ord(provider),
+      "directory": directory,
+      "limits": toJson(limits),
+    }
   )
 
 proc progress(host: AgentHost, update: ChatUpdate) {.slot.} =
@@ -167,7 +174,12 @@ proc attach*(host: AgentHost) =
   for key in idle:
     host.closeRunner(key)
   host.send(
-    %*{"method": "hello", "version": ProtocolVersion, "welcome": toJson(welcome)}
+    %*{
+      "method": "hello",
+      "version": ProtocolVersion,
+      "cwdHome": getHomeDir(),
+      "welcome": toJson(welcome),
+    }
   )
 
 proc closeRunner(host: AgentHost, key: int) =
@@ -225,6 +237,9 @@ proc start(host: AgentHost, message: JsonNode, query: SessionQuery) =
   if session.id.len > 0 and host.selected.key == session and
       host.selected.prompts.len >= current.prompts.len:
     current = host.selected
+  let explicitCwd = message{"explicitCwd"}.getBool()
+  if explicitCwd:
+    current.cwd = message["cwd"].getStr()
   if action == chatStart:
     current.prompts.add AgentPrompt(
       text: prompt, timestamp: now().utc().format("yyyy-MM-dd'T'HH:mm:ss'Z'")
@@ -251,6 +266,7 @@ proc start(host: AgentHost, message: JsonNode, query: SessionQuery) =
     message["turn"].getStr(),
     settings,
     message["cwd"].getStr(),
+    explicitCwd,
   )
 
 proc dispatch*(host: AgentHost, message: JsonNode) =

@@ -55,6 +55,15 @@ proc chatProgress*(worker: ChatWorker, update: ChatUpdate) {.signal.}
 
 proc driveChat(worker: ChatWorker, request: ChatRequest) {.slot.} =
   if request.action == chatStart:
+    if request.explicitCwd and not dirExists(request.project):
+      emit worker.chatProgress(
+        ChatUpdate(
+          runner: worker.id,
+          done: true,
+          error: "Working directory does not exist: " & request.project,
+        )
+      )
+      return
     worker.local.beginTurn(request)
   var update = worker.turn.advance(request)
   if request.action != chatClose:
@@ -92,6 +101,13 @@ proc catalogChanged*(
   worker: CatalogWorker, provider: AgentProvider, catalog: AgentCatalog
 ) {.signal.}
 
+proc rateLimitsRead*(
+  worker: CatalogWorker,
+  provider: AgentProvider,
+  directory: string,
+  limits: AgentRateLimits,
+) {.signal.}
+
 proc loadCatalog(
   worker: AgentProxy[CatalogWorker],
   provider: AgentProvider,
@@ -101,23 +117,21 @@ proc loadCatalog(
 proc loadCatalog(
     worker: CatalogWorker, provider: AgentProvider, program, project, directory: string
 ) {.slot.} =
+  var limits: AgentRateLimits
   let catalog =
     case provider
     of apClaude:
-      probeClaudeCatalog(program, project, directory)
+      probeClaudeCatalog(program, project, directory, limits)
     of apCodex:
       probeCodexCatalog(program, project, directory)
+  if not limits.isEmpty:
+    emit worker.rateLimitsRead(provider, directory, limits)
   emit worker.catalogChanged(provider, catalog)
-
-# Codex's most recently recorded capacity for the home in `directory`.
-proc rateLimitsRead*(
-  worker: CatalogWorker, directory: string, limits: AgentRateLimits
-) {.signal.}
 
 proc readRateLimits(worker: AgentProxy[CatalogWorker], directory: string) {.signal.}
 
 proc readRateLimits(worker: CatalogWorker, directory: string) {.slot.} =
-  emit worker.rateLimitsRead(directory, readCodexRateLimits(directory))
+  emit worker.rateLimitsRead(apCodex, directory, readCodexRateLimits(directory))
 
 proc sessionsFinished*(
   worker: SessionWorker,
@@ -323,10 +337,12 @@ proc sendPrompt*(
     turnId = "",
     settings = TurnSettings(),
     cwd = "",
+    explicitCwd = false,
 ) =
   ## An empty session ID starts a new conversation with the selected provider
   ## in the query's project. A continued chat runs in `cwd`, the directory it
-  ## was started in, while that still exists.
+  ## was started in, while that still exists. An explicit override applies
+  ## even on the first turn and must exist on the machine running the client.
   if not runner.remote.isNil:
     runner.remote.send(
       %*{
@@ -339,6 +355,7 @@ proc sendPrompt*(
         "turn": turnId,
         "settings": toJson(settings),
         "cwd": cwd,
+        "explicitCwd": explicitCwd,
       }
     )
     return
@@ -351,7 +368,10 @@ proc sendPrompt*(
     sessionId: session.id,
     prompt: prompt,
     program: runner.programs[session.provider],
-    project: (if session.id.len > 0 and dirExists(cwd): cwd else: query.project),
+    explicitCwd: explicitCwd,
+    project: (
+      if explicitCwd or (session.id.len > 0 and dirExists(cwd)): cwd else: query.project
+    ),
     directory: (
       if session.provider == apClaude: query.claudeDirectory else: query.codexDirectory
     ),
@@ -416,8 +436,8 @@ proc requestCatalog*(
 
 proc requestRateLimits*(client: AgentSessionClient, codexDirectory: string) =
   ## Read the capacity Codex last recorded in its rollouts. The result arrives
-  ## through `rateLimitsRead` on `client.catalogs`. Claude Code reports its
-  ## capacity only during a turn, through `ChatUpdate.rateLimits`.
+  ## through `rateLimitsRead` on `client.catalogs`. Claude usage arrives
+  ## with the model probe and through `ChatUpdate.rateLimits` during turns.
   if not client.remote.isNil:
     client.remote.send(%*{"method": "agents.limits", "directory": codexDirectory})
     return

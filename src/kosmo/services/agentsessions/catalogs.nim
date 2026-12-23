@@ -7,7 +7,7 @@ else:
   import std/streams
 import merenda/services/backgroundprocesses
 import ../../packageversion
-import ./[types, models, clients, codexproxy]
+import ./[types, models, clients, codexproxy, ratelimits]
 
 const
   ProbeTimeout = initDuration(seconds = 20)
@@ -93,7 +93,27 @@ proc clientConfigured*(provider: AgentProvider, directory: string): bool =
     fileExists(directory / "config.toml") or fileExists(directory / "auth.json") or
       fileExists(directory / "models_cache.json")
 
-proc probeClaudeCatalog*(program, project, directory: string): AgentCatalog =
+proc readClaudeUsage(probe: var Probe): AgentRateLimits =
+  ## Reuse the model probe. Older CLIs and accounts without plan limits can
+  ## return an error or null, which must not invalidate the model list.
+  let observed = getTime().toUnix()
+  probe.deadline = getMonoTime() + initDuration(seconds = 2)
+  probe.send %*{
+    "type": "control_request",
+    "request_id": "kosmo-usage",
+    "request": {"subtype": "get_usage", "skip_behaviors": true},
+  }
+  while getMonoTime() < probe.deadline:
+    let message = probe.receive()
+    if message.isNil:
+      break
+    if message{"type"}.getStr() == "control_response" and
+        message{"response", "request_id"}.getStr() == "kosmo-usage":
+      return claudeUsageLimits(message{"response", "response"}, observed)
+
+proc probeClaudeCatalog*(
+    program, project, directory: string, limits: var AgentRateLimits
+): AgentCatalog =
   ## Read Claude Code's model list from its `initialize` control response.
   result = AgentCatalog(defaults: claudeDefaults(project, directory))
   var probe: Probe
@@ -119,6 +139,8 @@ proc probeClaudeCatalog*(program, project, directory: string): AgentCatalog =
           for entry in response{"models"}.arrayItems():
             if entry{"value"}.getStr() == "default":
               result.defaults.model = entry{"resolvedModel"}.getStr()
+        if response{"claude_code_version"}.getStr().len > 0:
+          limits = probe.readClaudeUsage()
         break
   except CatchableError:
     discard
