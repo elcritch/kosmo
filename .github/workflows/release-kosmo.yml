@@ -376,11 +376,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-          - arch: amd64
-            runner: macos-15-intel
+        # Keep the Intel fallback available on reruns without waiting for an
+        # Apple silicon runner. Both archives are still built and published.
+        include: >-
+          ${{ fromJSON(github.run_attempt == 1 &&
+              '[{"arch":"arm64","runner":"macos-15"},{"arch":"amd64","runner":"macos-15-intel"}]' ||
+              '[{"arch":"amd64","runner":"macos-15-intel"}]') }}
     steps:
       - uses: actions/download-artifact@v4
         with:
