@@ -1,6 +1,5 @@
 import std/[importutils, monotimes, options, os, tempfiles, times, unittest]
 
-from moepkg/buffer/core import SearchMatch
 import sigils/threads
 import merenda/foundation/backrefs
 import kosmo/services/filesystem/workspacefiles
@@ -180,7 +179,7 @@ suite "Kosmo view lifetimes":
       result.target = ownedByEngine
       # The callback must own the witness through a local capture.
       editor.editor.commandLineParser.optionsIgnoreCase = proc(
-          pattern: string, match: SearchMatch
+          pattern: string, noSmartcase: bool
       ): bool =
         ownedByEngine.hidden()
 

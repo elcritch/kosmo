@@ -4,7 +4,8 @@
 ## translate their input and paint the returned cells; Moe implementation types
 ## remain private to this module.
 
-import std/[algorithm, hashes, json, monotimes, options, os, strutils, tables, unicode]
+import
+  std/[algorithm, hashes, json, monotimes, options, os, sets, strutils, tables, unicode]
 import ./panekeys
 import ./lsptcp
 export panekeys.KosmoPaneCommand
@@ -51,7 +52,7 @@ import moepkg/highlight as moeHighlight
 from moepkg/buffer/file_io import loadFileWithContent
 from moepkg/buffer/core import
   BufferId, getLine, getTextString, len, setContentReplacedHook, setFileReadHook,
-  setRowsMovedHook
+  setRowsMovedHook, fullPathString, UnknownTextId
 from moepkg/command_handlers/visual_commands import visualDelete, operandArea
 from moepkg/registers import storeYanked
 from moepkg/color import EditorColorPairIndex
@@ -60,7 +61,6 @@ from moepkg/render_utils import
   displayWidthSubstrWithTabs
 from moepkg/search_utils import shouldIgnoreCase
 from moepkg/unicode_utils import byteToCharPos
-from moepkg/uri_utils import findAllUris
 import moepkg/key_bindings/registry as moeKeys
 import moepkg/modes as moeModes
 from moepkg/pending_input import cancelAll
@@ -110,8 +110,9 @@ type
     fileNames*: seq[string]
 
   MatterSyntaxFallbackState = ref object
-    highlightVersions: Table[BufferId, int]
+    highlights: Table[BufferId, moeHighlight.Highlight]
     snapshots: Table[BufferId, tuple[version: int, text: string]]
+    markdownStates: Table[BufferId, moeHighlight.IncrementalHighlight]
 
   MatterRemapKind = enum
     rrekClear
@@ -145,6 +146,7 @@ type
     hostMessage: string
     hostMessageDeadline: Option[MonoTime]
     temporaryBufferIds: Table[string, BufferId]
+    tabOrder: seq[BufferId]
     workingDirectory: string
     textMateGrammars: seq[KosmoTextMateGrammar]
     matterSources: seq[moeMatter.MatterGrammarSource]
@@ -154,7 +156,6 @@ type
     matterHighlighting: MatterHighlighting
     matterRequests: Table[BufferId, tuple[contentVersion: int, requestId: uint64]]
     matterSyntaxFallback: MatterSyntaxFallbackState
-    matterLineStateVersions: Table[BufferId, int]
     configViewerState: moeTypes.ConfigModeState
     keyMappingDeadline: Option[MonoTime]
     hostCommands: seq[KosmoHostCommand]
@@ -768,6 +769,7 @@ proc newKosmoEditor*(
   startMoeMessageForwarding()
   var config = newEditorConfig()
   config.standard.mouse = true
+  config.standard.mouseScrollMovesCursor = false
   config.standard.statusLine = false
   config.standard.colorMode = cm24bit
   config.tabLine.enable = false
@@ -816,10 +818,8 @@ proc newKosmoEditor*(
     viewerSources: grammarState.viewerSources,
     matterRequests: initTable[BufferId, tuple[contentVersion: int, requestId: uint64]](),
     matterSyntaxFallback: MatterSyntaxFallbackState(
-      highlightVersions: initTable[BufferId, int](),
-      snapshots: initTable[BufferId, tuple[version: int, text: string]](),
+      snapshots: initTable[BufferId, tuple[version: int, text: string]]()
     ),
-    matterLineStateVersions: initTable[BufferId, int](),
   )
   result.`workingDirectory=`(workingDirectory)
   # Moe captures the LSP workspace root during construction.
@@ -977,6 +977,17 @@ proc nimLspConfiguration*(editor: KosmoEditor): tuple[enabled: bool, command: st
   result.enabled = editor.editor.lsp.enabled
   result.command = editor.nimLspCommand
 
+proc ownsMatterProjection(state: MatterSyntaxFallbackState, buffer: TextBuffer): bool =
+  not state.isNil and not buffer.highlight.isNil and
+    state.highlights.getOrDefault(buffer.id) == buffer.highlight
+
+proc clearMatterProjection(state: MatterSyntaxFallbackState, buffer: TextBuffer) =
+  if state.ownsMatterProjection(buffer):
+    buffer.highlight.colorSegments.setLen(0)
+    buffer.highlightNeedsUpdate = true
+  state.highlights.del(buffer.id)
+  state.markdownStates.del(buffer.id)
+
 proc reloadInstalledVscodeGrammars*(editor: KosmoEditor) =
   ## Refresh the on-disk user grammar set and restart async highlighting.
   if editor.isNil or editor.editor.isNil:
@@ -990,12 +1001,12 @@ proc reloadInstalledVscodeGrammars*(editor: KosmoEditor) =
   editor.matterHighlighting.close()
   editor.matterHighlighting = nil
   editor.matterRequests.clear()
-  editor.matterLineStateVersions.clear()
-  if not editor.matterSyntaxFallback.isNil:
-    editor.matterSyntaxFallback.highlightVersions.clear()
-    editor.matterSyntaxFallback.snapshots.clear()
   for buffer in editor.editor.buffers:
+    editor.matterSyntaxFallback.clearMatterProjection(buffer)
     buffer.highlightNeedsUpdate = true
+  editor.matterSyntaxFallback.highlights.clear()
+  editor.matterSyntaxFallback.snapshots.clear()
+  editor.matterSyntaxFallback.markdownStates.clear()
 
 proc close*(editor: KosmoEditor) =
   ## Release Moe-owned processes and language-server resources.
@@ -1004,8 +1015,9 @@ proc close*(editor: KosmoEditor) =
   editor.matterHighlighting.close()
   editor.matterHighlighting = nil
   if not editor.matterSyntaxFallback.isNil:
-    editor.matterSyntaxFallback.highlightVersions.clear()
+    editor.matterSyntaxFallback.highlights.clear()
     editor.matterSyntaxFallback.snapshots.clear()
+    editor.matterSyntaxFallback.markdownStates.clear()
   if not editor.editor.isNil:
     editor.editor.hostCommandFilter = nil
     editor.editor.hostResultFilter = nil
@@ -1036,7 +1048,7 @@ proc notifyGitRepositoryChanged*(editor: KosmoEditor, rootPath = "") =
       editor.editor.notifyGitRepositoryChanged(rootPath)
 
 proc armKeyMappingTimeout(editor: KosmoEditor) =
-  let timeoutMs = editor.editor.keyRouter.nextTimeoutMs()
+  let timeoutMs = editor.editor.keyMappingTimeoutMs()
   editor.keyMappingDeadline =
     if timeoutMs > 0:
       some(getMonoTime() + initDuration(milliseconds = timeoutMs))
@@ -1047,7 +1059,7 @@ proc pollKeyMappingTimeout(editor: KosmoEditor): bool =
   if editor.keyMappingDeadline.isNone or getMonoTime() < editor.keyMappingDeadline.get:
     return
   editor.keyMappingDeadline = none(MonoTime)
-  if editor.editor.keyRouter.nextTimeoutMs() == 0:
+  if editor.editor.keyMappingTimeoutMs() == 0:
     return
   discard editor.inWorkingDirectory:
     editor.readHostClipboard()
@@ -1126,10 +1138,11 @@ proc openFileBuffer(
     editor: KosmoEditor, path: string, reusePristineBuffer: bool
 ): FileOpenResult =
   let pathExists = fileExists(path)
-  let buffers = editor.editor.activeWindowBuffers()
+  let buffers = editor.editor.listedBufferInfos()
   let pristineInitialBuffer =
     reusePristineBuffer and buffers.len == 1 and buffers[0].title == "No Name" and
-    buffers[0].filePath.isNone and not buffers[0].modified
+    buffers[0].id == editor.editor.activeBuffer.id and buffers[0].fullPath.isNone and
+    not buffers[0].modified
   let outcome =
     if pristineInitialBuffer and pathExists:
       editor.editor.loadFile(path)
@@ -1142,19 +1155,26 @@ proc openFileBuffer(
     discard editor.editor.closeBuffer(buffers[0].id)
   FileOpenResult(loaded: true)
 
-proc normalizedFilePath(path: string): string =
-  normalizedPath(absolutePath(path))
-
 proc bufferIdForPath(editor: KosmoEditor, path: string): Option[BufferId] =
-  let normalized = path.normalizedFilePath
-  for buffer in editor.editor.buffers:
-    if buffer.filePath.isSome and buffer.filePath.get.normalizedFilePath == normalized:
-      return some(buffer.id)
+  let index = editor.editor.findBufferByPath(path)
+  if index >= 0:
+    result = some(editor.editor.buffers[index].id)
 
 proc activeBufferId(editor: KosmoEditor): Option[BufferId] =
-  for buffer in editor.editor.activeWindowBuffers():
-    if buffer.active:
-      return some(buffer.id)
+  let buffer = editor.editor.activeBuffer
+  if not buffer.isNil:
+    result = some(buffer.id)
+
+proc finishTypingAtCursor(engine: Editor) =
+  if engine.state.mode notin {EditorMode.Insert, EditorMode.Replace}:
+    return
+  let
+    window = engine.activeWindow
+    cursor = window.cursor
+    wanted = window.wanted
+  engine.finalizeModeForFocusMove(typesOn = false)
+  window.cursor = cursor
+  window.wanted = wanted
 
 proc resetBufferSelection(editor: KosmoEditor) =
   editor.editor.state.pointerSelection = default(moeTypes.PointerSelectionGesture)
@@ -1282,21 +1302,38 @@ func toKosmoSelectionKind(kind: EditorSelectionKind): KosmoSelectionKind =
   of EditorSelectionKind.Line: KosmoSelectionKind.Line
 
 proc tabs*(editor: KosmoEditor): seq[KosmoTab] =
-  ## Return the ordered tabs belonging to Moe's active window.
+  ## Return listed buffers in the frontend's tab order.
   if editor.isNil or editor.editor.isNil:
     return
   editor.normalizeTemporaryBuffers()
-  for buffer in editor.editor.activeWindowBuffers():
-    if editor.editor.bufferById(buffer.id).isSome:
-      result.add KosmoTab(
-        id: buffer.id.toKosmoBufferId,
-        title: buffer.title,
-        filePath: buffer.filePath,
-        modified: buffer.modified,
-        readOnly: buffer.readOnly,
-        active: buffer.id == editor.editor.activeWindow.tabBufferId,
-        temporary: editor.isTemporaryBuffer(buffer.id),
-      )
+  let buffers = editor.editor.listedBufferInfos()
+  var indices = initTable[BufferId, int]()
+  for index, buffer in buffers:
+    indices[buffer.id] = index
+
+  # Moe lists buffers by number. Keep drag order across opens and closes.
+  var order = newSeqOfCap[BufferId](buffers.len)
+  var seen = initHashSet[BufferId]()
+  for id in editor.tabOrder:
+    if id in indices:
+      order.add id
+      seen.incl id
+  for buffer in buffers:
+    if buffer.id notin seen:
+      order.add buffer.id
+  editor.tabOrder = move order
+
+  for id in editor.tabOrder:
+    let buffer = buffers[indices[id]]
+    result.add KosmoTab(
+      id: id.toKosmoBufferId,
+      title: buffer.title,
+      filePath: buffer.shownName,
+      modified: buffer.modified,
+      readOnly: buffer.readOnly,
+      active: id == editor.editor.activeWindow.tabBufferId,
+      temporary: editor.isTemporaryBuffer(id),
+    )
 
 proc gitWatchRoots*(editor: KosmoEditor): seq[string] =
   ## Parent directories of open files, resolving relative paths in editor context.
@@ -1349,7 +1386,7 @@ proc closeTab*(
       if previousBuffer == some(id.toMoeBufferId):
         # Moe keeps edits in an open transaction until Insert exits. Commit it
         # before marking the buffer saved, or closeBuffer still sees it as dirty.
-        editor.editor.finalizeInsertSessionForBufferSwitch(buffer.get)
+        editor.editor.finishTypingAtCursor()
       buffer.get.markSaved()
   let outcome = editor.editor.closeBuffer(id.toMoeBufferId)
   if pkgResults.isErr(outcome):
@@ -1360,8 +1397,8 @@ proc closeTab*(
   editor.forgetTemporaryBuffer(id.toMoeBufferId)
   editor.matterHighlighting.cancelMatterHighlight(int(id.toMoeBufferId))
   editor.matterRequests.del(id.toMoeBufferId)
-  editor.matterLineStateVersions.del(id.toMoeBufferId)
-  editor.matterSyntaxFallback.highlightVersions.del(id.toMoeBufferId)
+  editor.matterSyntaxFallback.markdownStates.del(id.toMoeBufferId)
+  editor.matterSyntaxFallback.highlights.del(id.toMoeBufferId)
   editor.matterSyntaxFallback.snapshots.del(id.toMoeBufferId)
   KosmoTabCloseResult(closed: true)
 
@@ -1375,7 +1412,7 @@ proc markBufferSaved*(editor: KosmoEditor, id: KosmoBufferId) =
   if editor.activeBufferId() == some(id.toMoeBufferId):
     # Moe keeps edits in an open transaction until Insert exits. Commit it
     # before marking the buffer saved, or it still reports modified.
-    editor.editor.finalizeInsertSessionForBufferSwitch(buffer.get)
+    editor.editor.finishTypingAtCursor()
   buffer.get.markSaved()
 
 proc save*(editor: KosmoEditor): KosmoSaveResult =
@@ -1419,9 +1456,17 @@ proc moveTab*(
   ## Move a tab to a zero-based position in the active window.
   if editor.isNil or editor.editor.isNil:
     return
-  result = editor.editor.moveBuffer(id.toMoeBufferId, destination)
-  if result:
-    editor.forgetTemporaryBuffer(id.toMoeBufferId)
+  discard editor.tabs()
+  let
+    bufferId = id.toMoeBufferId
+    source = editor.tabOrder.find(bufferId)
+  if source < 0 or destination >= editor.tabOrder.len:
+    return
+  if source != destination:
+    editor.tabOrder.delete(source)
+    editor.tabOrder.insert(bufferId, destination)
+  editor.forgetTemporaryBuffer(bufferId)
+  true
 
 proc status*(editor: KosmoEditor): KosmoStatus =
   ## Return the status values maintained by Moe for an embedding frontend.
@@ -1656,7 +1701,7 @@ proc newStdinBuffer*(
   if loaded.isErr:
     editor.editor.state.statusMessage = loaded.error
     return none(KosmoBufferId)
-  buffer.savedChangeId = -1
+  buffer.savedTextId = UnknownTextId
   buffer.highlightNeedsUpdate = true
 
 proc revealLocation*(
@@ -1981,8 +2026,9 @@ proc reloadUnmodifiedFile*(editor: KosmoEditor, path: string) =
         if loaded.isErr:
           editor.editor.state.statusMessage = loaded.error
         elif loaded.get:
-          editor.editor.finishReload(buffer.get, path, announce = false)
-          editor.editor.noteBufferRead(buffer.get, moeHooks.roExternal)
+          editor.editor.finishReload(
+            buffer.get, path, moeHooks.roExternal, announce = false
+          )
 
 proc commandLine*(editor: KosmoEditor): KosmoCommandLine =
   ## Return command input for a frontend-owned command bar.
@@ -2373,7 +2419,7 @@ proc restoreViewState*(
     return
   let wasResized = editor.editor.updateViewportSize(buffer.buffer)
   if wasResized:
-    editor.editor.advanceLayoutForFrame(buffer.buffer, true)
+    editor.editor.advanceLayoutForFrame(buffer.buffer)
     editor.applyViewState(state)
   true
 
@@ -2398,15 +2444,11 @@ func cell*(buffer: RenderBuffer, column, row: int): RenderCell {.inline.} =
 proc matterBufferCandidate(editor: KosmoEditor, buffer: TextBuffer): bool =
   if not buffer.allowsTextTransforms:
     return false
-  let extension =
-    if buffer.filePath.isSome:
-      buffer.filePath.get.splitFile.ext.toLowerAscii()
-    else:
-      ""
+  let
+    path = buffer.fullPathString
+    extension = path.splitFile.ext.toLowerAscii()
   extension in [".hcl", ".tf", ".tfvars"] or
-    editor.matterFileTypes.matchesMatterFileType(
-      if buffer.filePath.isSome: buffer.filePath.get else: ""
-    ) or
+    editor.matterFileTypes.matchesMatterFileType(path) or
     buffer.language notin {
       moeHighlight.SourceLanguage.langNone, moeHighlight.SourceLanguage.langDiff,
       moeHighlight.SourceLanguage.langLog,
@@ -2522,52 +2564,48 @@ proc remapMatterFallbackSingleLine(
       event.row, editColumn, editColumn + event.colDelta - 1
     )
 
-proc remapMatterMarkdownFallback(buffer: TextBuffer, event: MatterRemapEvent) =
-  ## Retain fenced backgrounds alongside the remapped token colours. These
-  ## states are a presentation fallback until the new Matter batches arrive.
-  let cache = buffer.incrementalHighlight
-  if buffer.language != moeHighlight.SourceLanguage.langMarkdown or cache.isNil:
+proc remapMatterMarkdownFallback(
+    state: MatterSyntaxFallbackState, buffer: TextBuffer, event: MatterRemapEvent
+) =
+  ## Keep fenced backgrounds aligned with the previous token colours.
+  if event.kind == rrekClear:
+    state.markdownStates.del(buffer.id)
     return
-  case event.kind
-  of rrekClear:
-    buffer.incrementalHighlight = nil
-  of rrekSingleLine:
-    cache.parsedUpTo = min(cache.parsedUpTo, event.row - 1)
-  of rrekMultiLine:
-    let
-      delta = event.lastAffectedRowAfter - event.lastAffectedRowBefore
-      row = event.firstAffectedRow + ord(event.preservesFirstRow)
-      oldLength = cache.lineStates.len
-    cache.parsedUpTo = min(cache.parsedUpTo, event.firstAffectedRow - 1)
-    if row < 0 or row > oldLength:
-      return
-    if delta > 0:
-      var insertedState = buffer.newBufferTokenizerState()
-      if row > 0:
-        insertedState.lang.markdown.inCodeBlock =
-          cache.lineStates[row - 1].lang.markdown.inCodeBlock
-      cache.lineStates.setLen(oldLength + delta)
-      for index in countdown(oldLength - 1, row):
-        cache.lineStates[index + delta] = cache.lineStates[index]
-      for index in row ..< row + delta:
-        cache.lineStates[index] = insertedState
-    elif delta < 0:
-      let removed = min(-delta, oldLength - row)
-      for index in row ..< oldLength - removed:
-        cache.lineStates[index] = cache.lineStates[index + removed]
-      cache.lineStates.setLen(oldLength - removed)
+  let cache = state.markdownStates.getOrDefault(buffer.id)
+  if event.kind != rrekMultiLine or cache.isNil:
+    return
+  let
+    delta = event.lastAffectedRowAfter - event.lastAffectedRowBefore
+    row = event.firstAffectedRow + ord(event.preservesFirstRow)
+    oldLength = cache.lineStates.len
+  if row < 0 or row > oldLength:
+    return
+  if delta > 0:
+    var insertedState = buffer.newBufferTokenizerState()
+    if row > 0:
+      insertedState.lang.markdown.inCodeBlock =
+        cache.lineStates[row - 1].lang.markdown.inCodeBlock
+    cache.lineStates.setLen(oldLength + delta)
+    for index in countdown(oldLength - 1, row):
+      cache.lineStates[index + delta] = cache.lineStates[index]
+    for index in row ..< row + delta:
+      cache.lineStates[index] = insertedState
+  elif delta < 0:
+    let removed = min(-delta, oldLength - row)
+    for index in row ..< oldLength - removed:
+      cache.lineStates[index] = cache.lineStates[index + removed]
+    cache.lineStates.setLen(oldLength - removed)
 
 proc remapMatterSyntaxFallback(
     state: MatterSyntaxFallbackState, buffer: TextBuffer, event: MatterRemapEvent
 ) =
   ## Keep the previous Matter projection aligned with edits until its replacement arrives.
-  if state.isNil or not state.highlightVersions.hasKey(buffer.id) or
-      buffer.highlight.isNil:
+  if not state.ownsMatterProjection(buffer):
     return
-  buffer.remapMatterMarkdownFallback(event)
+  state.remapMatterMarkdownFallback(buffer, event)
   case event.kind
   of rrekClear:
-    state.highlightVersions.del(buffer.id)
+    state.clearMatterProjection(buffer)
   of rrekSingleLine:
     var segments = move buffer.highlight.colorSegments
     buffer.highlight.colorSegments =
@@ -2628,7 +2666,7 @@ proc refreshMatterFallbackSnapshot(
   if state.snapshots.hasKey(buffer.id):
     let previous = state.snapshots[buffer.id]
     if previous.version != buffer.contentVersion and previous.text != text and
-        state.highlightVersions.hasKey(buffer.id):
+        state.ownsMatterProjection(buffer):
       let
         oldLines = previous.text.split('\n')
         newLines = text.split('\n')
@@ -2693,9 +2731,12 @@ proc replaceMatterBatch(
 ) =
   # Matter projections contain ordered, single-row segments. Reuse the flat
   # Moe array: an initial pass appends rather than copying its growing prefix.
+  proc compareRow(segment: moeHighlight.ColorSegment, row: int): int =
+    cmp(segment.firstRow, row)
+
   let
-    first = moeHighlight.segmentCutIndex(segments, firstRow)
-    last = moeHighlight.segmentCutIndex(segments, endRow)
+    first = segments.lowerBound(firstRow, compareRow)
+    last = segments.lowerBound(endRow, compareRow)
     oldLength = segments.len
     delta = replacement.len - (last - first)
   if delta > 0:
@@ -2724,60 +2765,37 @@ proc applyMatterHighlightResult(
       current.contentVersion != completed.contentVersion:
     return
   if completed.errorMessage.len > 0:
-    # Keep any valid prefix (or remapped previous projection). Dropping its
-    # ownership flag would let the built-in parser resume synthetic line states.
-    # An initial failure still leaves Moe's own fallback untouched.
+    # Keep any valid prefix or remapped previous projection. An initial
+    # failure leaves Moe's fallback in place.
     return
 
   if current.highlight.isNil:
     current.highlight = moeHighlight.Highlight(colorSegments: @[])
-  let retainingProjection =
-    editor.matterSyntaxFallback.highlightVersions.hasKey(current.id)
+  let
+    fallback = editor.matterSyntaxFallback
+    retainingProjection = fallback.ownsMatterProjection(current)
   if not retainingProjection:
-    # Built-in segments may cross row boundaries. Start an external projection
-    # with a plain suffix; subsequent versions retain their remapped colours.
     current.highlight.colorSegments.setLen(0)
-  if current.allowsTextTransforms:
-    # Decorate only the incoming rows: Moe's underline helper rebuilds its
-    # argument, which would otherwise copy the completed prefix every batch.
-    var ranges: seq[tuple[row, firstCol, lastCol: int]]
-    for row in completed.firstRow ..< completed.endRow:
-      for uri in findAllUris(current.getLine(row), current.maxHighlightLineLength):
-        ranges.add((row: row, firstCol: uri.start, lastCol: uri.finish))
-    completed.segments.addUnderlineRanges(ranges)
   current.highlight.colorSegments.replaceMatterBatch(
     completed.firstRow, completed.endRow, move completed.segments
   )
-  editor.matterSyntaxFallback.highlightVersions[current.id] = completed.contentVersion
+  fallback.highlights[current.id] = current.highlight
   if current.language == moeHighlight.SourceLanguage.langMarkdown:
-    if not retainingProjection or current.incrementalHighlight.isNil:
-      current.incrementalHighlight = moeHighlight.IncrementalHighlight(
-        backend: hbBuiltin,
-        initialState: current.newBufferTokenizerState(),
-        parsedUpTo: -1,
+    if not retainingProjection or current.id notin fallback.markdownStates:
+      fallback.markdownStates[current.id] = moeHighlight.initIncrementalHighlight(
+        hbBuiltin, current.newBufferTokenizerState(), [], current.len
       )
-    let cache = current.incrementalHighlight
-    # An edited snapshot replaces its prefix in batches. Keep the remapped
-    # suffix visible instead of dropping all later fenced backgrounds.
-    cache.lineStates.setLen(
-      if completed.finished:
-        completed.endRow
-      else:
-        max(cache.lineStates.len, completed.endRow)
-    )
+    let cache = fallback.markdownStates[current.id]
+    # The renderer reads both sides of each fence. Keep the remapped suffix
+    # until its new batch arrives, with default states for rows yet to be seen.
+    cache.lineStates.setLen(current.len)
     for index, inCodeBlock in completed.markdownCodeBlockStates:
-      let row = completed.firstRow + index
-      var state = cache.lineStates[row]
-      state.backend = hbBuiltin
+      var state = moeHighlight.TokenizerState(backend: hbBuiltin)
       state.lang.markdown.inCodeBlock = inCodeBlock
-      cache.lineStates[row] = state
-    cache.parsedUpTo = completed.endRow - 1
-    editor.matterLineStateVersions[current.id] = current.contentVersion
+      cache.lineStates[completed.firstRow + index] = state
   else:
-    current.incrementalHighlight = nil
-    editor.matterLineStateVersions.del(current.id)
+    fallback.markdownStates.del(current.id)
   current.highlightNeedsUpdate = false
-  current.uriScanParsedUpTo = completed.endRow - 1
   true
 
 proc applyPendingMatterHighlighting(editor: KosmoEditor): bool =
@@ -2897,24 +2915,22 @@ proc renderSearchHighlights(editor: KosmoEditor, target: var RenderBuffer) =
     e.state.statusMessage = "Search error: " & error.msg
 
 proc renderMatterFrame(editor: KosmoEditor, buffer: var RenderBuffer) =
-  # Moe normally continues its built-in tokenizer during render. Temporarily
-  # suspend that continuation for external projections, including remapped
-  # colours from the previous version. Restore the real parsed frontier after
-  # drawing so an unfinished Matter pass is never recorded as complete.
-  var suspended: seq[tuple[buffer: TextBuffer, parsedUpTo, uriParsedUpTo: int]]
+  # Moe displays owner-provided color segments directly. Supply the fence
+  # states only during drawing, leaving Moe's tokenizer cache for editing.
+  let fallback = editor.matterSyntaxFallback
+  var suspended: seq[
+    tuple[buffer: TextBuffer, native, projection: moeHighlight.IncrementalHighlight]
+  ]
   for current in editor.editor.buffers:
-    if editor.matterSyntaxFallback.highlightVersions.hasKey(current.id):
-      let parsed =
-        if current.incrementalHighlight.isNil:
-          -1
-        else:
-          current.incrementalHighlight.parsedUpTo
-      suspended.add (current, parsed, current.uriScanParsedUpTo)
+    if fallback.ownsMatterProjection(current):
+      let projection = fallback.markdownStates.getOrDefault(current.id)
+      if not projection.isNil:
+        projection.lineStates.setLen(current.len)
+        projection.lineCount = current.len
+        projection.settled = current.len
+      suspended.add (current, current.incrementalHighlight, projection)
+      current.incrementalHighlight = projection
       current.highlightNeedsUpdate = false
-      if not current.incrementalHighlight.isNil:
-        current.incrementalHighlight.pendingReparse = nil
-        current.incrementalHighlight.parsedUpTo = current.len - 1
-      current.uriScanParsedUpTo = current.len - 1
   try:
     let previousBuffer = editor.activeBufferId()
     discard editor.routeMoeMessages()
@@ -2928,9 +2944,8 @@ proc renderMatterFrame(editor: KosmoEditor, buffer: var RenderBuffer) =
     editor.renderSearchHighlights(buffer)
   finally:
     for item in suspended:
-      if not item.buffer.incrementalHighlight.isNil:
-        item.buffer.incrementalHighlight.parsedUpTo = item.parsedUpTo
-      item.buffer.uriScanParsedUpTo = item.uriParsedUpTo
+      if item.buffer.incrementalHighlight == item.projection:
+        item.buffer.incrementalHighlight = item.native
 
 proc scheduleMatterHighlighting(editor: KosmoEditor) =
   if editor.isNil or editor.editor.isNil:
@@ -2942,22 +2957,14 @@ proc scheduleMatterHighlighting(editor: KosmoEditor) =
   for id in closedBuffers:
     editor.matterHighlighting.cancelMatterHighlight(int(id))
     editor.matterRequests.del(id)
-    editor.matterLineStateVersions.del(id)
-    editor.matterSyntaxFallback.highlightVersions.del(id)
+    editor.matterSyntaxFallback.markdownStates.del(id)
+    editor.matterSyntaxFallback.highlights.del(id)
     editor.matterSyntaxFallback.snapshots.del(id)
   for buffer in editor.editor.buffers:
-    if editor.matterLineStateVersions.hasKey(buffer.id) and (
-      editor.matterLineStateVersions[buffer.id] != buffer.contentVersion or
-      buffer.highlightNeedsUpdate
-    ):
-      if buffer.language != moeHighlight.SourceLanguage.langMarkdown or
-          not editor.matterSyntaxFallback.highlightVersions.hasKey(buffer.id):
-        buffer.incrementalHighlight = nil
-        editor.matterLineStateVersions.del(buffer.id)
     if not editor.matterBufferCandidate(buffer):
       editor.matterHighlighting.cancelMatterHighlight(int(buffer.id))
       editor.matterRequests.del(buffer.id)
-      editor.matterSyntaxFallback.highlightVersions.del(buffer.id)
+      editor.matterSyntaxFallback.clearMatterProjection(buffer)
       editor.matterSyntaxFallback.snapshots.del(buffer.id)
       continue
     discard editor.matterHighlightingController()
@@ -2971,10 +2978,7 @@ proc scheduleMatterHighlighting(editor: KosmoEditor) =
       let text = buffer.getTextString()
       editor.matterSyntaxFallback.refreshMatterFallbackSnapshot(buffer, text)
     let requestId = editor.matterHighlighting.requestMatterHighlightFromProvider(
-      int(buffer.id),
-      buffer.contentVersion,
-      buffer.language,
-      if buffer.filePath.isSome: buffer.filePath.get else: "",
+      int(buffer.id), buffer.contentVersion, buffer.language, buffer.fullPathString
     )
     editor.matterRequests[buffer.id] =
       (contentVersion: buffer.contentVersion, requestId: requestId)

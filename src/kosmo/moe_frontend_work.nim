@@ -41,7 +41,7 @@ moeResults.frontLayerHook = proc(
   if engine.hasShiftedArrowCommandMapping(key):
     return
   if not engine.state.mode.isVisualAllMode:
-    engine.finalizeInsertSessionForBufferSwitch(engine.activeBuffer)
+    engine.finishTypingAtCursor()
     engine.state.pendingInput.cancelAll(engine.keyRouter.registry)
     engine.state.enterVisual(moeTypes.vskChar, engine.cursor, engine.cursor)
   let arrow = moeKeys.toSpecialKeyCombo(key.special)
@@ -272,7 +272,7 @@ proc restoreRecoveryCopy*(editor: KosmoEditor, copyPath: string): FileOpenResult
       continue
     let engine = editor.editor
     discard editor.focusTextWindow()
-    engine.finalizeInsertSessionForBufferSwitch(engine.activeBuffer)
+    engine.finishTypingAtCursor()
     # Reuse Moe's restore transaction, rollback, encoding, and settled-copy
     # bookkeeping. The temporary listing covers this window without a split
     # or a registered buffer and never reaches the native renderer.
