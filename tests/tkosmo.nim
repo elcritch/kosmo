@@ -1,4 +1,5 @@
 ## Kosmo's public API and frontend-specific adapters.
+import support/backgroundwindows
 import std/[exitprocs, strutils, unicode, unittest]
 
 import merenda/nimkit
