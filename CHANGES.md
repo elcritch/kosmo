@@ -2,6 +2,7 @@
 
 ## 1.2.1
 
+- About Kosmo shows the Merenda NimKit version and links to its repository.
 - In Git Diff, choose Root and ^ on the same branch to see all its committed
   changes. ^ now selects the tip and ^1 selects the previous commit.
 - Keep Claude Code background subagents active across follow-up messages.

@@ -35,6 +35,12 @@ const
         else:
           "unknown"
   KosmoMoeUrl* = "https://github.com/fox0430/moe"
+  KosmoMerendaUrl* = "https://github.com/elcritch/merenda"
+  # Read the same resolved package as the prebuilt NimKit release script.
+  KosmoMerendaVersion* = nimblePackageVersion(
+    staticRead(currentSourcePath().parentDir / "../../deps/merenda/merenda.nimble")
+  )
+  MerendaCredit = "Merenda NimKit " & KosmoMerendaVersion
   KosmoApplicationIdentifier* = "kosmo"
   KosmoInterfaceFontFileName* = "IBMPlexSans-Regular.ttf"
   KosmoInterfaceItalicFontFileName* = "IBMPlexSans-Italic.ttf"
@@ -54,9 +60,10 @@ const
     """
 Powered by Moe, the Vim-like text editor.
 $1
+$2
 
 Licensed under the GNU General Public License v3.0 (GPL-3.0).""" %
-    [KosmoMoeUrl]
+    [KosmoMoeUrl, MerendaCredit]
   KosmoConfigTextStyleRoles = [
     srBox, srButton, srCheckBox, srRadioButton, srTextField, srTextView, srComboBox,
     srComboBoxItem, srTab, srTableHeaderCell, srRowItem, srCascadingRowItem, srTooltip,
@@ -324,5 +331,8 @@ proc configureKosmoApplicationAssets*(
     version: KosmoVersion,
     buildVersion: KosmoGitHash,
     credits: KosmoAboutCredits,
-    creditLinks: @[ApplicationAboutLink(text: KosmoMoeUrl, url: KosmoMoeUrl)],
+    creditLinks: @[
+      ApplicationAboutLink(text: KosmoMoeUrl, url: KosmoMoeUrl),
+      ApplicationAboutLink(text: MerendaCredit, url: KosmoMerendaUrl),
+    ],
   )

@@ -127,7 +127,7 @@ suite "Kosmo settings":
       check not frontend.window.isClosed()
       check frontend.editorView.editor.tabs().len == editorTabCount
 
-  test "About identifies the application and credits Moe":
+  test "About identifies the application and credits Moe and Merenda NimKit":
     let info = app.aboutInfo()
     check not app.icon().isNil
     check info.version == KosmoVersion
@@ -135,6 +135,8 @@ suite "Kosmo settings":
     check "Moe" in info.credits
     check "GPL-3.0" in info.credits
     check ApplicationAboutLink(text: KosmoMoeUrl, url: KosmoMoeUrl) in info.creditLinks
+    check KosmoMerendaVersion.len > 0
+    check "Merenda NimKit " & KosmoMerendaVersion in info.credits
 
   test "About opens a reusable window and closes with the configured shortcut":
     let
@@ -159,6 +161,12 @@ suite "Kosmo settings":
     require not creditLink.isNil
     require about.clickView(creditLink)
     check browser.openedUrls == @[KosmoMoeUrl]
+    let toolkit = "Merenda NimKit " & KosmoMerendaVersion
+    check toolkit in text
+    let merendaLink = about.contentView().buttonWithLabel(toolkit)
+    require not merendaLink.isNil
+    require about.clickView(merendaLink)
+    check browser.openedUrls == @[KosmoMoeUrl, "https://github.com/elcritch/merenda"]
     require aboutItem.perform(Responder(app))
     check app.keyWindow() == about
 
