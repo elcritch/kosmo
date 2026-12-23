@@ -43,14 +43,11 @@ const
   GitDiffToRevisionIdentifierPrefix = "kosmo.gitDiff.to."
   GitDiffWorkingTreeSymbol = "^*"
   GitDiffTipTitle = "Tip"
-  GitDiffRootTitle = "Root"
-  GitDiffRootSuffix = "~root" ## Resolved by Kosmo before running a diff.
   GitDiffHistoryChoices = [
-    (title: GitDiffTipTitle, suffix: ""),
     (title: "^", suffix: "^"),
     (title: "~2", suffix: "~2"),
     (title: "~3", suffix: "~3"),
-    (title: GitDiffRootTitle, suffix: GitDiffRootSuffix),
+    (title: GitDiffTipTitle, suffix: ""),
   ]
 
 proc gitDiffTabIdentifier*(rootPath: string): string =
@@ -413,29 +410,6 @@ proc executeGit(
   )
   (command.output, command.exitCode, command.outputLimitExceeded)
 
-proc defaultComparisonBranch(root: string, control: SharedPtr[GitDiffControl]): string =
-  let refs = executeGit(
-    root,
-    [
-      "for-each-ref", "--format=%(refname)%09%(symref)", "refs/heads",
-      "refs/remotes/origin",
-    ],
-    control,
-  )
-  const originHead = "refs/remotes/origin/HEAD\t"
-  var names: seq[string]
-  for line in refs.output.splitLines():
-    if line.startsWith(originHead) and line.len > originHead.len:
-      return line[originHead.len .. ^1]
-    let separator = line.find('\t')
-    if separator > 0:
-      names.add line[0 ..< separator]
-  for name in ["main", "master", "trunk"]:
-    for prefix in ["refs/remotes/origin/", "refs/heads/"]:
-      let candidate = prefix & name
-      if candidate in names:
-        return candidate
-
 proc resolveDiffCommit(
     root, revision: string, control: SharedPtr[GitDiffControl]
 ): tuple[commit, error: string] =
@@ -447,88 +421,6 @@ proc resolveDiffCommit(
   else:
     result.error =
       "Could not resolve Git revision " & revision & ".\n" & response.output.strip()
-
-proc recordedBranchRoot(
-    root, branch, tip: string, control: SharedPtr[GitDiffControl]
-): string =
-  # A local branch can start on another topic branch, far ahead of main.
-  # Only trust an actual creation entry, never the oldest surviving commit.
-  const
-    prefix = "refs/heads/"
-    created = "branch: Created from "
-  if not branch.startsWith(prefix):
-    return
-  let entry = executeGit(
-    root,
-    [
-      "reflog",
-      "show",
-      "-1",
-      "--grep-reflog=^" & created,
-      "--format=%H%x09%gs",
-      branch,
-      "--",
-    ],
-    control,
-  )
-  if entry.code != 0:
-    return
-  let fields = entry.output.strip().split('\t', maxsplit = 1)
-  if fields.len != 2 or not fields[1].startsWith(created):
-    return
-  let
-    source = fields[1][created.len .. ^1]
-    name = branch[prefix.len .. ^1]
-  # Checking out an existing remote branch records its tip, not its root.
-  if source in ["origin/" & name, "refs/remotes/origin/" & name]:
-    return
-  if executeGit(root, ["merge-base", "--is-ancestor", fields[0], tip], control).code == 0:
-    result = fields[0]
-
-proc resolveDiffEndpoint(
-    snapshot: GitDiffSnapshot,
-    revision, defaultBranch: string,
-    control: SharedPtr[GitDiffControl],
-): tuple[commit, error: string] =
-  let (base, suffix) = revision.splitHistoryRevision()
-  if suffix != GitDiffRootSuffix:
-    return resolveDiffCommit(snapshot.rootPath, revision, control)
-  let tip = resolveDiffCommit(snapshot.rootPath, base, control)
-  if tip.error.len > 0:
-    return tip
-  let branch = (if base == "HEAD": snapshot.checkedOutRevision() else: base)
-  const remotePrefix = "refs/remotes/origin/"
-  let localDefault =
-    if defaultBranch.startsWith(remotePrefix):
-      "refs/heads/" & defaultBranch[remotePrefix.len .. ^1]
-    else:
-      defaultBranch
-  if branch in [defaultBranch, localDefault]:
-    return ("", branch & " is the default branch, so it has no branch root.")
-  let recorded = recordedBranchRoot(snapshot.rootPath, branch, tip.commit, control)
-  if recorded.len > 0:
-    return (recorded, "")
-  if defaultBranch.len == 0:
-    return (
-      "",
-      "Cannot find the root of " & branch &
-        " without a recorded start or default branch.",
-    )
-  # Counting the first-parent range keeps command output bounded on long histories.
-  let count = executeGit(
-    snapshot.rootPath,
-    ["rev-list", "--first-parent", "--count", tip.commit, "^" & defaultBranch, "--"],
-    control,
-  )
-  if count.code != 0:
-    return
-      ("", "Could not read the history of " & branch & ".\n" & count.output.strip())
-  # The fork point is the parent of the branch's oldest own commit. A branch with
-  # no commits of its own still sits on its fork point.
-  let commits = parseInt(count.output.strip())
-  if commits == 0:
-    return tip
-  resolveDiffCommit(snapshot.rootPath, tip.commit & "~" & $commits, control)
 
 func workingFilePath*(snapshot: GitDiffSnapshot, path: string): string =
   ## Resolve a diff path against the snapshot root. Piped diffs may name files
@@ -756,14 +648,8 @@ proc readGitDiff(
           (comparison.toRevision.len == 0 and not comparison.toWorkingTree):
         result.errorMessage = "Select both Git revisions for comparison."
         return
-      let defaultBranch =
-        if comparison.fromRevision.endsWith(GitDiffRootSuffix) or
-            comparison.toRevision.endsWith(GitDiffRootSuffix):
-          defaultComparisonBranch(result.rootPath, control)
-        else:
-          ""
       let fromResult =
-        result.resolveDiffEndpoint(comparison.fromRevision, defaultBranch, control)
+        resolveDiffCommit(result.rootPath, comparison.fromRevision, control)
       if fromResult.error.len > 0:
         result.errorMessage = fromResult.error
         return
@@ -771,7 +657,7 @@ proc readGitDiff(
       var toRevision = "working-tree"
       if not comparison.toWorkingTree:
         let toResult =
-          result.resolveDiffEndpoint(comparison.toRevision, defaultBranch, control)
+          resolveDiffCommit(result.rootPath, comparison.toRevision, control)
         if toResult.error.len > 0:
           result.errorMessage = toResult.error
           return
@@ -1488,9 +1374,6 @@ proc newGitDiffRevisionMenuItem(
     choice: tuple[side: GitDiffRevisionSide, revision: string],
     sender: nimkit.DynamicAgent
   ):
-    if choice.side == gdrsTo and panel.comparison.selectedToRevision().workingTree and
-        choice.revision in ["HEAD", panel.snapshot.checkedOutRevision()]:
-      return
     let revision = choice.revision & panel.selectedHistorySuffix(choice.side)
     panel.selectRevision(choice.side, revision)
   result.validates = false
@@ -1540,6 +1423,8 @@ proc syncHistoryControl(
     workingTree = side == gdrsTo and panel.comparison.selectedToRevision().workingTree
   menu.clear()
   for choice in GitDiffHistoryChoices:
+    if choice.title == GitDiffTipTitle:
+      continue
     let item = newGitDiffHistoryMenuItem(panel, side, choice.title, choice.suffix)
     item.enabled = enabled
     if not workingTree and choice.suffix == selectedSuffix:
@@ -1556,11 +1441,16 @@ proc syncHistoryControl(
     discard menu.add(item)
     button.enabled = true
     button.toolTip =
-      "End at the tip, an earlier commit (^, ~2, ~3), the branch root, or the working tree (^*)"
+      "End at the tip, an earlier commit (^, ~2, ~3), or the working tree (^*)"
   else:
     button.enabled = enabled
-    button.toolTip =
-      "Start at the branch root, the tip, or an earlier commit (^, ~2, ~3)"
+    button.toolTip = "Start at the tip or an earlier commit (^, ~2, ~3)"
+  let tip = newGitDiffHistoryMenuItem(panel, side, GitDiffTipTitle, "")
+  tip.enabled = enabled
+  if not workingTree and selectedSuffix.len == 0:
+    tip.state = nimkit.bsOn
+    button.title = GitDiffTipTitle
+  discard menu.add(tip)
 
 proc revisionTitle(panel: KosmoGitDiffPanel, revision: string): string =
   if panel.comparison.pullRequestRepository.len > 0:
@@ -1568,8 +1458,6 @@ proc revisionTitle(panel: KosmoGitDiffPanel, revision: string): string =
       return panel.comparison.pullRequestBaseBranch
     if revision == panel.comparison.toRevision:
       return panel.comparison.pullRequestHeadBranch
-  if revision.endsWith(GitDiffRootSuffix):
-    return panel.revisionTitle(revision.splitHistoryRevision().base) & " (root)"
   for choice in panel.snapshot.revisions:
     if choice.revision == revision:
       return choice.title
