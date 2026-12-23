@@ -3,7 +3,7 @@ import sigils/threads
 import merenda/nimkit
 import merenda/nimkit/app/diagnostics
 import merenda/foundation/mainthreadwork
-import merenda/services/git/processes
+import kosmo/services/git/processes
 import kosmo
 
 proc headingDisclosure(panel: KosmoGitHubPanel, title: string): Button =

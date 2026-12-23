@@ -1365,9 +1365,14 @@ proc installKosmoPaneIndicatorStyle(
   builder.setStyle(selector, nimkit.StyleCornerRadius, 0.0'f32)
 
 proc installKosmoMarkdownControlsStyle(builder: var nimkit.ThemeBuilder) =
+  const
+    buttonHeight = 28.0'f32
+    verticalPadding = (KosmoMarkdownControlsHeight - buttonHeight) / 2.0'f32
   let controlsSelector =
     nimkit.initStyleSelector(nimkit.srBox, id = KosmoMarkdownControlsStyleId)
-  builder.setStyle(controlsSelector, nimkit.StylePadding, nimkit.insets(4.0'f32))
+  builder.setStyle(
+    controlsSelector, nimkit.StylePadding, nimkit.insets(verticalPadding, 4.0'f32)
+  )
   builder.setStyle(controlsSelector, nimkit.StyleBorderWidth, 0.0'f32)
   builder.setStyle(controlsSelector, nimkit.StyleCornerRadius, 0.0'f32)
   builder.setStyle(controlsSelector, nimkit.StyleBoxShadows, newSeq[nimkit.BoxShadow]())

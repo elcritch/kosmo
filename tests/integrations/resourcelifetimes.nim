@@ -5,9 +5,9 @@ import sigils/smartptrs
 import merenda/nimkit
 import merenda/nimkit/app/diagnostics
 import merenda/foundation/backgroundworkers
-import merenda/services/git/processes
+import kosmo/services/git/processes
 import kosmo
-import merenda/services/filesystem/workspacefiles
+import kosmo/services/filesystem/workspacefiles
 
 type
   GitSettlementControl = object

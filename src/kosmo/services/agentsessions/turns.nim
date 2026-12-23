@@ -1,7 +1,7 @@
 ## Turn comparisons belong to the session and chat workers. Never diff an old
 ## chat against the current checkout or use its transcript to choose a Git root.
 import std/[monotimes, options, strutils, tables, times]
-import merenda/services/git/workingdiff
+import kosmo/services/git/workingdiff
 import ./[types, livechat]
 
 type

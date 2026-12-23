@@ -4,7 +4,7 @@ import figdraw
 import sigils/[core, threads]
 import merenda/nimkit
 import kosmo
-import merenda/services/filesystem/workspacefiles
+import kosmo/services/filesystem/workspacefiles
 from merenda/nimkit/mainthread import drainMainThreadWork
 
 proc git(root: string, args: varargs[string]) =

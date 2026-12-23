@@ -1,7 +1,7 @@
 import std/[options, os, osproc, strutils, tempfiles, times, unittest]
 
 import merenda/nimkit
-import merenda/services/git/status
+import kosmo/services/git/status
 import kosmo
 
 suite "Kosmo workspace roots":

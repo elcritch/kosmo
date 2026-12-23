@@ -1,5 +1,12 @@
 # Changes
 
+## 1.1.0
+
+- Git services, workspace discovery, and project file search now live in Kosmo.
+- Editing earlier lines in a long chat draft keeps the viewport steady.
+- Markdown toolbar buttons match the height of the other viewer toolbars.
+- Settings buttons keep their natural size as the window is resized.
+
 ## 1.0.1
 
 - Document the desktop and remote helper installers.

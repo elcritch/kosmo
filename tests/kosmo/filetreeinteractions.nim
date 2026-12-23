@@ -4,9 +4,9 @@ import figdraw
 
 import merenda/nimkit
 import merenda/nimkit/mainthread
-import merenda/services/git/status
+import kosmo/services/git/status
 import kosmo
-import merenda/services/filesystem/workspacefiles
+import kosmo/services/filesystem/workspacefiles
 import fixtures/ui
 
 func center(bounds: Rect): Point =

@@ -5,7 +5,7 @@ import figdraw/debugtools
 
 import merenda/nimkit
 import merenda/services/filesystem/listings
-import merenda/services/git/status
+import kosmo/services/git/status
 import kosmo
 
 proc renderedText(node: Fig): string =

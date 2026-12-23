@@ -3,7 +3,7 @@ import std/[importutils, monotimes, options, os, tempfiles, times, unittest]
 from moepkg/buffer/core import SearchMatch
 import sigils/threads
 import merenda/foundation/backrefs
-import merenda/services/filesystem/workspacefiles
+import kosmo/services/filesystem/workspacefiles
 import merenda/nimkit/mainthread
 import merenda/nimkit
 import kosmo

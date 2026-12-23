@@ -10,8 +10,9 @@ from merenda/nimkit/core import MenuDelegateProtocol, performKeyEquivalent
 import merenda/nimkit/viewgeometry
 import merenda/foundation/backrefs
 import ./config
-import merenda/services/filesystem/[listings, workspacefiles]
-import merenda/services/git/status as gitstatus
+import merenda/services/filesystem/listings
+import kosmo/services/filesystem/workspacefiles
+import kosmo/services/git/status as gitstatus
 import merenda/services/textsearch
 
 type

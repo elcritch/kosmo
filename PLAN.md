@@ -13,6 +13,8 @@
   Capture descriptor types and the failing allocation for the 0.24.0
   “Too many open files” report. The bounded runs have not reproduced it.
   Compare children, owned workers, descriptors and memory after warmup.
+- [ ] **Linux watches.** Exercise dmon on newly created nested directories,
+  multiple windows, missed events and shutdown before removing forced polling.
 ## Kosmo sessions and readers
 
 - [ ] Verify [Codex and Claude Code hooks](docs/agent-sessions.md#optional-live-status)

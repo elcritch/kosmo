@@ -16,7 +16,9 @@ import ./kosmo/editing
 import ./kosmo/editorsearch
 import ./kosmo/filetree
 import ./kosmo/filetreeinteractions
+import ./kosmo/filesearch
 import ./kosmo/gitdiff
+import ./kosmo/gitstatus
 import ./kosmo/github
 import ./kosmo/hostcommands
 import ./kosmo/imageviewer
