@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
 
+# Only runs for the same PR share a group. Keep main and manual runs independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
