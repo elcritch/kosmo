@@ -1,6 +1,7 @@
 import std/[importutils, monotimes, options, os, tempfiles, times, unittest]
 
-from moepkg/buffer/core import SearchMatch
+from moepkg/buffer/core import TextBuffer
+from moepkg/types/editor_types import Editor
 import sigils/threads
 import merenda/foundation/backrefs
 import kosmo/services/filesystem/workspacefiles
@@ -178,11 +179,10 @@ suite "Kosmo view lifetimes":
     proc watchEngine(editor: KosmoEditor): BackRef[View] =
       let ownedByEngine = newView()
       result.target = ownedByEngine
-      # The callback must own the witness through a local capture.
-      editor.editor.commandLineParser.optionsIgnoreCase = proc(
-          pattern: string, match: SearchMatch
-      ): bool =
-        ownedByEngine.hidden()
+      # This hook stays on the engine through close, so the witness tracks the
+      # engine itself rather than a callback that close explicitly clears.
+      editor.editor.onBufferContentReplaced = proc(engine: Editor, buffer: TextBuffer) =
+        discard ownedByEngine.hidden()
 
     let
       editor = newKosmoEditor("A buffer still open at shutdown")

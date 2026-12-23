@@ -17,12 +17,12 @@ when defined(posix):
   import kosmo/services/remote/sshconfig
 import
   ./[
-    about, applicationassets, claudeviewer, cliopen, config, contextpanel, dialogs,
-    filesearchpanel, filetree, gitdiff, githubviewer, hintsmode, imageviewer,
-    inputtranslation, matterworkers, moe, moehighlighting, panedocuments, panehost,
-    panekeys, quickopen, recovery, scrolling, searchbar, settings, shortcutpresentation,
-    shortcuts, stickies, terminalsearch, textbackendlogging, viewersearch, updater,
-    tmuxcontrol,
+    about, agentdefaults, applicationassets, claudeviewer, cliopen, config,
+    contextpanel, dialogs, filesearchpanel, filetree, gitdiff, githubviewer, hintsmode,
+    imageviewer, inputtranslation, matterworkers, moe, moehighlighting, panedocuments,
+    panehost, panekeys, quickopen, recovery, scrolling, searchbar, settings,
+    shortcutpresentation, shortcuts, stickies, terminalsearch, textbackendlogging,
+    viewersearch, updater, tmuxcontrol,
   ]
 
 export

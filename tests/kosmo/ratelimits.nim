@@ -183,6 +183,31 @@ suite "Agent rate limits":
     check limits.fiveHour.resetsAt == 19_800
     check limits.weekly.usedPercent == 100
 
+  test "Claude combines plan windows even when the named limit omits usage":
+    var limits: AgentRateLimits
+    let event = %*{
+      "rate_limit_info": {
+        "status": "allowed",
+        "rateLimitType": "five_hour",
+        "resetsAt": 1800,
+        "unifiedWindows": {
+          "five_hour": {"utilization": 0.21},
+          "seven_day": {"utilization": 0.17, "resetsAt": 9000},
+          "seven_day_opus": {"utilization": 0.9},
+        },
+      }
+    }
+    check limits.applyClaudeRateLimitEvent(event, 1000)
+    check limits.fiveHour.remainingPercent(1000) == 79
+    check limits.fiveHour.resetsAt == 1800
+    check limits.weekly.remainingPercent(1000) == 83
+    check limits.weekly.resetsAt == 9000
+    check limits.applyClaudeRateLimitEvent(
+      %*{"unified_windows": {"seven_day": {"status": "rejected"}}}, 1001
+    )
+    check limits.weekly.remainingPercent(1001) == 0
+    check limits.fiveHour.remainingPercent(1001) == 79
+
   test "a window whose reset has passed reports its full capacity":
     let window =
       AgentRateWindow(known: true, usedPercent: 70, windowMinutes: 300, resetsAt: 500)

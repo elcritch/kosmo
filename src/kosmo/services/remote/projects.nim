@@ -22,6 +22,7 @@ type
 
   ProjectConnection* = ref object
     project*: RemoteProject
+    cwdHome*: string ## Empty on helpers that lack explicit working directories.
     lastHandle*: int
     mode*: ConnectionMode
     diagnostic*: string

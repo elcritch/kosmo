@@ -652,6 +652,14 @@ proc `regularExpression=`*(panel: KosmoFileSearchPanel, enabled: bool) =
   if panel.queryField.text().len > 0:
     discard panel.performSearch()
 
+proc searchLiteral*(panel: KosmoFileSearchPanel, text: string) =
+  ## Search for text supplied by an editor command, including regex punctuation.
+  var options = panel.searchOptions
+  options.regularExpression = false
+  panel.searchOptions = options
+  panel.queryField.text = text
+  discard panel.performSearch()
+
 proc waitForSearch*(
     panel: KosmoFileSearchPanel, timeoutMilliseconds: Natural = 5_000
 ): bool {.discardable.} =

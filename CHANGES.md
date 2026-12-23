@@ -1,5 +1,24 @@
 # Changes
 
+## 1.2.0
+
+- About Kosmo shows the Merenda NimKit version and links to its repository.
+- In Git Diff, choose Root and Tip on the same branch to see all its committed
+  changes. Use `^`, `~2`, and `~3` to select earlier commits.
+- Keep Claude Code background subagents active across follow-up messages.
+  Update `kosmo-remote` on SSH hosts to get the same fix there.
+- Request background windows for native tests when Merenda supports it.
+- Claude Code shows five-hour and weekly account usage when available.
+- Steering uses the Claude ACP adapter's live steering request when supported.
+  Native Claude Code shows when it has queued a follow-up.
+- Active chats check for replies more often. Compatible Claude Code chats
+  keep the client ready for the next message.
+- The session menu identifies SSH hosts and lets you change a new or idle
+  chat's working directory. Update `kosmo-remote` to use this over SSH.
+- The editor shows pending Vim keys and clickable fold arrows. Moe's
+  `:picker grep_string` opens Find in Files. Unchanged grid cells skip redraw
+  in the native view.
+
 ## 1.1.0
 
 - Git services, workspace discovery, and project file search now live in Kosmo.

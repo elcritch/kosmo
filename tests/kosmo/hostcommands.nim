@@ -19,6 +19,42 @@ proc displayedText(view: KosmoEditorView): string =
   nimkit.stringValue(MonoTextView(view))
 
 suite "Kosmo Moe host commands":
+  test "the native status bar shows pending Vim keys until they clear":
+    let frontend = newKosmoApplication(newApplication("Kosmo Pending Keys Test"))
+    defer:
+      frontend.close()
+    frontend.window.setContentView(frontend.contentView)
+    frontend.contentView.layoutSubtreeIfNeeded()
+    frontend.setForceInputMode(false)
+    require frontend.window.makeFirstResponder(frontend.editorView)
+    require frontend.window.dispatchTextInput("d")
+    check frontend.editorView.editor.status().pendingKeys == "d"
+    check "  •  d" in frontend.statusLabel.text
+    require frontend.window.dispatchKeyDown(
+      KeyEvent(key: keyEscape, keyCode: keyEscape.ord)
+    )
+    check frontend.editorView.editor.status().pendingKeys.len == 0
+    check "  •  d" notin frontend.statusLabel.text
+
+  test "picker grep_string starts a literal search in the native sidebar":
+    let
+      root = createTempDir("kosmo-native-grep-", "")
+      path = root / "example.txt"
+    defer:
+      removeDir(root)
+    writeFile(path, "needle in this workspace")
+    let frontend = newKosmoApplication(newApplication("Kosmo Native Grep"), root)
+    defer:
+      frontend.close()
+    frontend.window.setContentView(frontend.contentView)
+    frontend.contentView.layoutSubtreeIfNeeded()
+    require frontend.openPath(path)
+    require frontend.editorView.editor.revealLocation(0, 0)
+    require frontend.command(frontend.editorView, "picker grep_string")
+    check frontend.searchPanel.queryField.text() == "needle"
+    check not frontend.searchPanel.regularExpression
+    require frontend.searchPanel.waitForSearch()
+
   test "split commands duplicate the selected buffer into native panes":
     for scenario in [
       ("split", laVertical),

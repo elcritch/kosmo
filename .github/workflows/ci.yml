@@ -1,22 +1,28 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+# Only runs for the same PR share a group. Keep main and manual runs independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    steps:
+    steps: &test_steps
       - uses: actions/checkout@v5
 
       - uses: actions/cache@v4
         with:
           path: deps
-          key: ${{ runner.os }}-atlas-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-atlas-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install Atlas and Nim
         run: |
@@ -24,7 +30,8 @@ jobs:
           bash .github/scripts/install-atlas.sh
           "$HOME/.local/bin/atlas" env 2.4.4 --binary --github-path
 
-      - name: Install desktop and test dependencies
+      - name: Install Linux desktop and test libraries
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -32,7 +39,31 @@ jobs:
             libxkbcommon-dev libxrender-dev libgl1-mesa-dev libgles2-mesa-dev \
             libegl1-mesa-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri \
             libglx-mesa0 libegl-mesa0 libgles2
-          atlas install -tuk
+
+      - name: Install tmux on macOS
+        if: runner.os == 'macOS'
+        run: |
+          # Homebrew no longer provides Intel bottles for these dependencies.
+          version=3.8a
+          arch=$(uname -m)
+          case "$arch" in
+            arm64) checksum=548ea629c0439c44d8fdae413af509aa26e1ede9fc579fd9bdd731ef7d918aa9 ;;
+            x86_64) checksum=d672f75b75151c27554ba0bd2ed18077db3d4117546381ec38ae5e669b2a2aba ;;
+            *) echo "Unsupported macOS architecture: $arch" >&2; exit 1 ;;
+          esac
+          bin_dir="$RUNNER_TEMP/tmux-bin"
+          mkdir -p "$bin_dir"
+          cd "$bin_dir"
+          archive="tmux-$version-macos-$arch.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            "https://github.com/tmux/tmux-builds/releases/download/v$version/$archive"
+          printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c -
+          tar -xzf "$archive" tmux
+          ./tmux -V
+          echo "$bin_dir" >> "$GITHUB_PATH"
+
+      - name: Install Atlas dependencies
+        run: atlas install -tuk
 
       - name: Check test imports
         run: nim e --skipParentCfg:on --skipProjCfg:on .github/scripts/check_test_imports.nims
@@ -43,10 +74,80 @@ jobs:
           ./kosmo --version
           nim c -o:kosmo-remote apps/kosmo_remote/kosmo_remote.nim
 
+      - name: Record macOS test start
+        if: runner.os == 'macOS'
+        run: touch "$RUNNER_TEMP/kosmo-test-start"
+
       - name: Run Kosmo tests in groups
         run: |
           atlas-run tests --compile-only kosmo
-          xvfb-run -a bash .github/scripts/run-test-suites.sh ./deps/.nimcache/tests/tkosmo/tkosmo
+          display=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            display=(xvfb-run -a)
+          fi
+          "${display[@]}" bash .github/scripts/run-test-suites.sh ./deps/.nimcache/tests/tkosmo/tkosmo
 
       - name: Run integration tests
-        run: xvfb-run -a atlas-run tests integrations
+        id: integration_tests
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a atlas-run tests integrations
+          else
+            atlas-run tests integrations
+          fi
+
+      - name: Collect macOS test crash reports
+        if: failure() && runner.os == 'macOS'
+        run: |
+          shopt -s nullglob
+          boundary="$RUNNER_TEMP/kosmo-test-start"
+          if [[ ! -f "$boundary" ]]; then
+            exit 0
+          fi
+          output="$RUNNER_TEMP/kosmo-test-crash-reports"
+          mkdir -p "$output"
+          # ReportCrash may finish shortly after the test executable exits.
+          deadline=$((SECONDS + 30))
+          while (( SECONDS < deadline )); do
+            for directory in "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports; do
+              for report in "$directory"/{tkosmo,tintegrations}*.{ips,crash}; do
+                if [[ -f "$report" && "$report" -nt "$boundary" ]]; then
+                  cp "$report" "$output/"
+                fi
+              done
+            done
+            reports=("$output"/*)
+            if (( ${#reports[@]} > 0 )); then
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Upload macOS test crash reports
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-test-crash-reports-${{ runner.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kosmo-test-crash-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  test-macos-arm:
+    name: Test macOS (Apple silicon)
+    if: github.event_name != 'workflow_dispatch' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 60
+    continue-on-error: true
+    outputs:
+      integration-tests: ${{ steps.integration_tests.outcome }}
+    steps: *test_steps
+
+  test-macos-intel:
+    name: Test macOS (Intel)
+    needs: test-macos-arm
+    # Check the step outcome because the ARM job is allowed to fail.
+    # A missing outcome also covers an unavailable ARM runner.
+    if: ${{ !cancelled() && needs.test-macos-arm.outputs.integration-tests != 'success' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps: *test_steps

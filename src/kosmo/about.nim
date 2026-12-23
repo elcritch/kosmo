@@ -45,6 +45,6 @@ proc newKosmoAboutWindow*(app: Application): Window =
             else:
               Label(stringValue = line)
 
-  result = newPanel("About " & name, rect(180, 160, 540, 290))
+  result = newPanel("About " & name, rect(180, 160, 540, 360))
   result.automaticallyAdjustsContentMinSize = true
   result.setContentView(content)

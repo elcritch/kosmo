@@ -136,6 +136,18 @@ page. It is off by default. When enabled, editable buffers remain in Moe's
 Input mode, while `Ctrl-O` still opens Moe's command line for commands that
 need it.
 
+In Vim mode the status bar shows unfinished commands and mappings, such as a
+pending `d` or `g`. The indicator clears when the command completes or is
+cancelled.
+
+Run `:set foldmethod=indent` to fold by indentation, then click the arrow next
+to a line number to collapse or expand a fold. The same arrows work for manual
+folds. The gutter controls are available when line numbers are visible.
+
+Run `:picker grep_string` to search the open workspace for the word under the
+caret in Find in Files. Use `:picker grep_string visual` to search for the last
+Visual selection.
+
 ## Configuration and Settings
 
 Kosmo loads application shortcut overrides from its configuration directory:

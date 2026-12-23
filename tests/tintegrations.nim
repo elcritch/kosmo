@@ -1,3 +1,4 @@
+import support/backgroundwindows
 import std/exitprocs
 import integrations/fixtures/atomicsavefailure
 import integrations/fixtures/githubcli

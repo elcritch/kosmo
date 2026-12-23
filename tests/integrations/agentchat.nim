@@ -59,6 +59,38 @@ template withLocalClients(body: untyped) =
 
 suite "Kosmo live chat":
   when defined(linux) or defined(macosx) or defined(windows):
+    test "Claude ACP reports both limits and confirms steering before finishing":
+      withLocalClients:
+        let previous = getEnv("KOSMO_CLAUDE_ACP")
+        let hadProgram = existsEnv("KOSMO_CLAUDE_ACP")
+        putEnv("KOSMO_CLAUDE_ACP", getAppFilename())
+        defer:
+          if hadProgram:
+            putEnv("KOSMO_CLAUDE_ACP", previous)
+          else:
+            delEnv("KOSMO_CLAUDE_ACP")
+        writeFile(project / "agent-acp-project", "")
+        writeFile(project / "inject-steering", "")
+        panel.startNewChat(apClaude)
+        panel.composer.stringValue = "inject"
+        require panel.sendMessage()
+        require panel.waitForReply("Holding")
+        check panel.fiveHourMeter.label.text == "5h 79%"
+        check panel.weeklyMeter.label.text == "wk 83%"
+        panel.composer.stringValue = "adjust 1"
+        require panel.sendMessage()
+        require panel.waitUntil(
+          proc(): bool =
+            panel.session.prompts.len == 2
+        )
+        check panel.sending
+        check panel.session.prompts[^1].text == "adjust 1"
+        panel.composer.stringValue = "adjust 2"
+        require panel.sendMessage()
+        require panel.waitForAgentSessions()
+        check panel.composer.stringValue == "adjust 2"
+        check panel.session.prompts.len == 2
+
     test "ACP chat routes settings, approvals, file patches, steering and Stop":
       withLocalClients:
         let previousProgram = getEnv("KOSMO_CODEX_ACP")
@@ -334,6 +366,8 @@ suite "Kosmo live chat":
         proc(): bool =
           panel.catalogLoaded(apClaude)
       )
+      check panel.fiveHourMeter.label.text == "5h 64%"
+      check panel.weeklyMeter.label.text == "wk 81%"
       check panel.modelButton.menuTitles() ==
         @["Provider default · Opus 9", "Opus 9", "Sonnet 9", "More models"]
       check panel.modelButton.menu()[3].submenu()[0].title == "Opus 8"
@@ -533,6 +567,69 @@ suite "Kosmo live chat":
           proc(): bool =
             kill(Pid(pid), 0) == -1 and errno == ESRCH
         )
+
+  test "a forced restart ends the client and the next message resumes the chat":
+    proc option(panel: KosmoAgentPanel, title: string): MenuItem =
+      for item in panel.optionsMenu().items():
+        if item.title() == title:
+          return item
+
+    for provider in AgentProvider:
+      withLocalClients:
+        check not panel.option("Force Restart Agent").enabled
+        panel.startNewChat(provider)
+        panel.composer.stringValue = "initial"
+        require panel.sendMessage()
+        require panel.waitForReply()
+        require panel.sending
+        let
+          id = panel.session.id
+          pid = parseFile(project / "request.json")["pid"].getInt()
+        require id.len > 0
+        panel.composer.stringValue = "queued"
+        require panel.sendMessage(queue = true)
+        if provider == apCodex:
+          # A killed client leaves its turn open in the transcript.
+          let folder = project / "codex" / "sessions"
+          createDir(folder)
+          writeFile(
+            folder / "live.jsonl",
+            $(%*{"type": "session_meta", "payload": {"id": id, "cwd": project}}) & "\n" &
+              """{"type":"event_msg","payload":{"type":"task_started","turn_id":"begin"}}""" &
+              "\n" &
+              """{"type":"event_msg","payload":{"type":"user_message","message":"initial"}}""" &
+              "\n",
+          )
+        check not panel.option("End Background Work").enabled
+        let restart = panel.option("Force Restart Agent")
+        require restart.enabled
+        require restart.perform(panel)
+        check not panel.sending
+        check "Your next message starts it again" in panel.liveStatus
+        when defined(posix):
+          require panel.waitUntil(
+            proc(): bool =
+              posix.kill(Pid(pid), 0) != 0
+          )
+        require panel.waitForAgentSessions()
+        check panel.session.id == id
+        check panel.sendButton.title == "Send"
+        check not panel.resumeButton.isHidden
+        check not panel.option("Force Restart Agent").enabled
+
+        writeFile(project / "agent-finish", "")
+        require panel.resumeButton.sendAction()
+        require panel.waitUntil(
+          proc(): bool =
+            not panel.sending and panel.pendingTable.isHidden
+        )
+        let request = parseFile(project / "request.json")
+        check request["prompt"].getStr() == "queued"
+        check request["pid"].getInt() != pid
+        check panel.session.id == id
+        if provider == apClaude:
+          let args = request["args"].to(seq[string])
+          check args[^2 .. ^1] == @["--resume", id]
 
   test "the history menu stops a chat or ends its background work from another chat":
     withLocalClients:
@@ -878,6 +975,10 @@ suite "Kosmo live chat":
         check not panel.priorityButton.isHidden
         check panel.priorityButton.frame().maxY < panel.steerButton.frame().minY
         check panel.steerButton.frame().maxX < panel.sendButton.frame().minX
+        let options = panel.optionsButton.frame()
+        check panel.priorityButton.frame().maxX < options.minX
+        check options.minY == panel.priorityButton.frame().minY
+        check options.maxX == panel.sendButton.frame().maxX
       require panel.waitForReply()
       check panel.session.id == "codex-123"
       check panel.session.prompts[^1].text == message
@@ -960,6 +1061,65 @@ suite "Kosmo live chat":
       check text.count("First paragraph") == 1
       check "First paragraph, complete." in text
       check panel.session.prompts[^1].items.len == 2
+
+  test "Claude keeps a background subagent through a follow-up until it finishes":
+    withLocalClients:
+      panel.startNewChat(apClaude)
+      panel.composer.stringValue = "spawn Claude helper"
+      require panel.sendMessage()
+      require panel.waitUntil(
+        proc(): bool =
+          not panel.sending
+      )
+      require panel.backgroundWork == "Background tasks running"
+      panel.composer.stringValue = "again"
+      require panel.sendMessage()
+      require panel.waitUntil(
+        proc(): bool =
+          not panel.sending
+      )
+      check "Still here" in panel.markdownView.markdown()
+      require panel.backgroundWork == "Background tasks running"
+      check panel.chatList.hasWorkingRows()
+      writeFile(project / "helper-finish", "")
+      require panel.waitUntil(
+        proc(): bool =
+          panel.backgroundWork.len == 0
+      )
+      writeFile(project / "agent-finish", "")
+
+  test "Claude reuses a streaming client after success and relaunches in another cwd":
+    withLocalClients:
+      panel.startNewChat(apClaude)
+      check not panel.setWorkingDirectory("missing")
+      panel.composer.stringValue = "keep streaming"
+      require panel.sendMessage()
+      # Live polling must continue even without the workspace's 100 ms pulse.
+      let deadline = getMonoTime() + initDuration(seconds = 10)
+      while panel.sending and getMonoTime() < deadline:
+        discard getCurrentSigilThread().pollAll(NonBlocking)
+        discard drainMainThreadWork()
+        sleep(5)
+      require not panel.sending
+      require panel.waitForAgentSessions()
+      panel.composer.stringValue = "again"
+      require panel.sendMessage()
+      require panel.waitForAgentSessions()
+      check parseFile(project / "reused-claude.json"){"message", "content"}.getStr() ==
+        "again"
+      check "Still warm" in panel.markdownView.markdown()
+      let other = project / "other folder"
+      createDir(other)
+      writeFile(other / "agent-test-project", other)
+      writeFile(other / "agent-finish", "")
+      require panel.setWorkingDirectory("other folder")
+      panel.composer.stringValue = "new cwd"
+      require panel.sendMessage()
+      require panel.waitForAgentSessions()
+      check parseFile(other / "request.json")["prompt"].getStr() == "new cwd"
+      check panel.workingDirectory() == other
+      panel.startNewChat(apClaude)
+      check panel.workingDirectory() == project
 
   test "Claude Stop preserves the process for a follow-up or tab close":
     for followUp in [true, false]:
@@ -1293,6 +1453,61 @@ when defined(posix):
       body
 
   suite "Kosmo agent sessions over SSH":
+    test "SSH chat menu identifies the host and a new Claude chat steers in its chosen folder":
+      withSshProject:
+        let other = project / "another folder"
+        createDir(other)
+        writeFile(other / "agent-test-project", other)
+        var directProject = destination
+        directProject.direct = true
+        let panel = newKosmoAgentPanel(
+          project,
+          remote = directProject,
+          chooseDirectory = proc(current: string): string =
+            "~/another folder",
+        )
+        defer:
+          panel.close()
+        require panel.waitForAgentSessions()
+        panel.startNewChat(apClaude)
+        check "SSH test@fixture" in panel.sessionButton.title
+        require panel.sessionButton.enabled
+        require panel.directoryItem.perform(panel)
+        check panel.workingDirectory() == other
+        panel.composer.stringValue = "steer with single id"
+        require panel.sendMessage()
+        require panel.waitForReply()
+        check not panel.setWorkingDirectory(project)
+        check menuTitles(panel.sessionButton).anyIt(
+          "SSH test@fixture · Claude Code" in it
+        )
+        panel.composer.stringValue = "please adjust"
+        require panel.sendMessage()
+        require panel.waitUntil(
+          proc(): bool =
+            "Follow-up queued in Claude" in panel.composerLabel.text
+        )
+        check panel.session.prompts.len == 1
+        writeFile(other / "start-follow-up", "")
+        require panel.waitForReply("Adjusted")
+        check panel.session.prompts.len == 2
+        check panel.session.prompts[^1].text == "please adjust"
+        check "Sending follow-up" notin panel.composerLabel.text
+        writeFile(other / "agent-finish", "")
+        require panel.waitForAgentSessions()
+        require panel.setWorkingDirectory("missing")
+        panel.composer.stringValue = "keep this"
+        require panel.sendMessage()
+        require panel.waitForAgentSessions()
+        check panel.composer.stringValue == "keep this"
+        check "Working directory does not exist" in panel.liveStatus
+        check not fileExists(project / "request.json")
+        require panel.setWorkingDirectory(project)
+        writeFile(project / "agent-finish", "")
+        require panel.sendMessage()
+        require panel.waitForAgentSessions()
+        check parseFile(project / "request.json")["prompt"].getStr() == "keep this"
+
     test "reattach to a pending Codex approval and finish the original turn":
       withSshProject:
         var service = startBackgroundProcess(

@@ -8,6 +8,10 @@ const RefreshIconSvg =
 const SidebarIconSvg =
   """<svg width="16" height="16" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h5V5H4zm7 0v14h9V5h-9z"/></svg>"""
 
+const GearIconSvg =
+  """<svg width="16" height="16" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9.97 4.68L10.24 1.75L13.76 1.75L14.03 4.68L15.75 5.39L18.00 3.51L20.49 6.00L18.61 8.25L19.32 9.97L22.25 10.24L22.25 13.76L19.32 14.03L18.61 15.75L20.49 18.00L18.00 20.49L15.75 18.61L14.03 19.32L13.76 22.25L10.24 22.25L9.97 19.32L8.25 18.61L6.00 20.49L3.51 18.00L5.39 15.75L4.68 14.03L1.75 13.76L1.75 10.24L4.68 9.97L5.39 8.25L3.51 6.00L6.00 3.51L8.25 5.39zM12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2z"/></svg>"""
+
+var gearIcon {.threadvar.}: SvgMtsdfResource
 var sidebarIcon {.threadvar.}: SvgMtsdfResource
 var refreshIcon {.threadvar.}: SvgMtsdfResource
 
@@ -27,5 +31,14 @@ proc newViewerSidebarButton*(label: string): Button =
   result = newButton(label)
   result.addStyleClass(ToolbarButtonStyleClass)
   result.icon = sidebarIcon
+  result.accessibilityLabel = label
+  result.toolTip = label
+
+proc newGearButton*(label: string): Button =
+  ## Create a regular button showing a gear.
+  if gearIcon.len == 0:
+    gearIcon = newSvgMtsdfResource(GearIconSvg, "kosmo-gear")
+  result = newButton(label)
+  result.icon = gearIcon
   result.accessibilityLabel = label
   result.toolTip = label

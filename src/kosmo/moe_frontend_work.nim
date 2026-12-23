@@ -41,7 +41,7 @@ moeResults.frontLayerHook = proc(
   if engine.hasShiftedArrowCommandMapping(key):
     return
   if not engine.state.mode.isVisualAllMode:
-    engine.finalizeInsertSessionForBufferSwitch(engine.activeBuffer)
+    engine.finishTypingAtCursor()
     engine.state.pendingInput.cancelAll(engine.keyRouter.registry)
     engine.state.enterVisual(moeTypes.vskChar, engine.cursor, engine.cursor)
   let arrow = moeKeys.toSpecialKeyCombo(key.special)
@@ -183,6 +183,7 @@ proc visibleFrontendFingerprint(editor: KosmoEditor): Hash =
     result = result !& hash(int(buffer.id))
     result = result !& hash(buffer.contentVersion)
     result = result !& hash(buffer.isModified)
+    result = result !& hash(buffer.foldState.drawnKey)
     result = result !& hash($buffer.diagnostics)
     result = result !& hash(buffer.highlight.semanticContentVersion)
     result = result !& hash(buffer.highlightNeedsUpdate)
@@ -272,7 +273,7 @@ proc restoreRecoveryCopy*(editor: KosmoEditor, copyPath: string): FileOpenResult
       continue
     let engine = editor.editor
     discard editor.focusTextWindow()
-    engine.finalizeInsertSessionForBufferSwitch(engine.activeBuffer)
+    engine.finishTypingAtCursor()
     # Reuse Moe's restore transaction, rollback, encoding, and settled-copy
     # bookkeeping. The temporary listing covers this window without a split
     # or a registered buffer and never reaches the native renderer.
@@ -411,7 +412,8 @@ proc pollFrontendWork*(editor: KosmoEditor): bool =
   editor.checkpointRecovery()
   let fingerprint = editor.visibleFrontendFingerprint()
   result =
-    result or fingerprint != editor.frontendFingerprint or editor.hostCommands.len > 0
+    result or fingerprint != editor.frontendFingerprint or editor.hostCommands.len > 0 or
+    editor.editor.state.redraw.reasons != {}
   if result:
     inc editor.xFrontendRevision
   editor.frontendFingerprint = fingerprint
