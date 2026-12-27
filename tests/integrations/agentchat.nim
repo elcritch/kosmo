@@ -58,6 +58,30 @@ template withLocalClients(body: untyped) =
     body
 
 suite "Kosmo live chat":
+  test "chat options stay inside the panel at its right edge":
+    withLocalClients:
+      let window = newWindow("Chat options", rect(0, 0, 640, 600))
+      defer:
+        window.close()
+      window.setContentView(panel)
+      panel.layoutSubtreeIfNeeded()
+      require window.makeFirstResponder(panel.composer)
+      let previousResponder = window.firstResponder()
+      require panel.optionsButton.sendAction()
+      require panel.optionsPopup.popupOpen()
+      var popup: PopupListView
+      for child in panel.subviews():
+        if child of PopupListView:
+          popup = PopupListView(child)
+      require not popup.isNil
+      check popup.frame().minX >= panel.bounds().minX
+      check popup.frame().maxX <= panel.bounds().maxX
+      check popup.frame().minY >= panel.bounds().minY
+      check popup.frame().maxY <= panel.optionsPopup.frame().minY
+      check window.dispatchKeyDown(KeyEvent(key: keyEscape, keyCode: keyEscape.ord))
+      check not panel.optionsPopup.popupOpen()
+      check window.firstResponder() == previousResponder
+
   when defined(linux) or defined(macosx) or defined(windows):
     test "Claude ACP reports both limits and confirms steering before finishing":
       withLocalClients:
