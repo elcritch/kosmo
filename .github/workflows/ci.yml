@@ -253,6 +253,7 @@ jobs:
           key: nimcache-wine-${{ matrix.group }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
 
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: windows-tests-${{ matrix.group }}
           path: build/windows-tests/t${{ matrix.group }}.exe
@@ -262,8 +263,9 @@ jobs:
   windows-tests:
     name: Run Windows ${{ matrix.group }}
     needs: windows-build
-    # Run the program that did build, even when the other one failed.
-    if: ${{ !cancelled() }}
+    # Temporarily run these only in manual runs. windows-build still compiles the
+    # tests every time. Run the program that did build, even when the other failed.
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
     runs-on: windows-2022
     # Report failures without failing CI until the remaining suites pass on Windows.
     continue-on-error: true

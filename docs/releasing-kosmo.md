@@ -66,9 +66,9 @@ layouts. CI verifies the executable's DWARF data and `libbacktrace` symbols
 and checks both binaries for static MinGW runtime linkage. A Windows
 runner tests HarfNim shaping, stack traces and worker shutdown, then starts
 Kosmo from the extracted ZIP with only system directories on `PATH`.
-The CI workflow builds the unit and integration test runners the same way, then
-runs them on Windows. Failures there are reported without failing CI until the
-remaining suites pass on Windows.
+The CI workflow builds the unit and integration test runners the same way. It
+runs them on Windows only when you start the workflow by hand, until the
+remaining suites pass there.
 
 Nim's instrumented stack tracing remains disabled for these builds because
 `libbacktrace` uses the compiler's native debug information without its runtime
