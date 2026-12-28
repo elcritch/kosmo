@@ -352,6 +352,9 @@ jobs:
             ditto -c -k --sequesterRsrc "$RUNNER_TEMP/$package" "dist/$package.zip"
           done
 
+      - name: Start Kosmo from the finished archives
+        run: bash .github/scripts/verify-macos-archives.sh dist "$KOSMO_RELEASE_VERSION"
+
       - name: Upload macOS arm64 apps and symbols
         uses: actions/upload-artifact@v4
         with:
@@ -373,36 +376,6 @@ jobs:
       - name: Delete temporary signing keychain
         if: always() && env.KOSMO_SIGNING_KEYCHAIN != ''
         run: security delete-keychain "$KOSMO_SIGNING_KEYCHAIN"
-
-  verify-macos:
-    name: verify (${{ matrix.runner }}, macos, ${{ matrix.arch }})
-    needs: macos
-    if: github.event_name != 'pull_request' || github.run_attempt < 3
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        # Keep the Intel fallback available on reruns without waiting for an
-        # Apple silicon runner. Both archives are still built and published.
-        include: >-
-          ${{ fromJSON(github.run_attempt == 1 &&
-              '[{"arch":"arm64","runner":"macos-15"},{"arch":"amd64","runner":"macos-15-intel"}]' ||
-              '[{"arch":"amd64","runner":"macos-15-intel"}]') }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: kosmo-macos-${{ matrix.arch }}
-          path: archives
-
-      - name: Start Kosmo from the extracted archive
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          ditto -x -k "archives/kosmo-macos-$ARCH.zip" "$RUNNER_TEMP/kosmo"
-          kosmo="$RUNNER_TEMP/kosmo/Kosmo.app/Contents/MacOS/kosmo"
-          test "$("$kosmo" --version)" = "${KOSMO_RELEASE_VERSION#v}"
-          "$kosmo" --help
 
   build-windows:
     name: build (ubuntu-24.04, windows, amd64)
@@ -554,7 +527,7 @@ jobs:
     needs:
       - build
       - freebsd
-      - verify-macos
+      - macos
     runs-on: ubuntu-24.04
     permissions:
       contents: write

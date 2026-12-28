@@ -80,8 +80,9 @@ One `macos` job creates both archives on the same runner. It uses
 reruns. Manual runs follow the same policy unless you select a specific
 runner in `macos_runner`. The job builds the native archive first, then
 cross-compiles the other architecture. Both builds check the executable
-architecture, debug symbols and signature. The native build also runs startup
-checks after signing. When cross-compiling, Binny reads layout
+architecture, debug symbols and signature. The job then starts Kosmo from both
+finished archives, using Rosetta for the Intel app. An Intel runner cannot start
+the Apple silicon app, so reruns check only the Intel one. When cross-compiling, Binny reads layout
 information from a native build of NimKit and generates the bindings from
 the target build's compiler metadata.
 
