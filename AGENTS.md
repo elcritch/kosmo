@@ -26,7 +26,7 @@
 ## Testing Guidelines
 - Use `unittest` with descriptive `suite` and `test` names.
 - Add tests under `tests/`, mirroring module names where practical.
-- CI builds the Windows test runners on Linux under Wine with `.github/scripts/build-windows-tests.sh`, then runs them on Windows with `.github/scripts/run-windows-tests.ps1`.
+- CI builds the Windows test runners on Linux under Wine with `.github/scripts/build-windows-tests.sh`. Manual CI runs also run them on Windows with `.github/scripts/run-windows-tests.ps1`.
 - Import `support/backgroundwindows` first in both test runners to request background presentation for native windows. Set `MERENDA_BACKGROUND=0` to interact with test windows.
 - Keep tests deterministic and avoid network access unless the test explicitly targets networking.
 

@@ -1,4 +1,4 @@
-name: release-kosmo
+name: Release Kosmo
 
 on:
   release:
@@ -57,8 +57,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-linux:
-    name: build-linux (${{ matrix.arch }})
+  build:
+    name: build (${{ matrix.runner }}, linux, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -138,8 +138,7 @@ jobs:
             dist/kosmo-linux-${{ matrix.arch }}-symbols.tar.gz
           if-no-files-found: error
 
-  build-freebsd:
-    name: build-freebsd (amd64)
+  freebsd:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -214,8 +213,11 @@ jobs:
           path: dist/kosmo-freebsd-amd64.tar.gz
           if-no-files-found: error
 
-  build-macos:
-    name: build-macos
+  macos:
+    # GitHub cancels this job when it has no macOS runner. rerun-dropped-jobs.yml
+    # then starts another attempt. Pull requests skip macOS from the third attempt.
+    # Releases keep trying, since they publish these archives.
+    if: github.event_name != 'pull_request' || github.run_attempt < 3
     # Prefer Apple silicon, then use Intel when the job is rerun.
     runs-on: >-
       ${{ (inputs.macos_runner != 'auto' && inputs.macos_runner) ||
@@ -228,15 +230,6 @@ jobs:
       NOTARIZE_MACOS: ${{ github.event_name == 'workflow_dispatch' && inputs.notarize_macos == true }}
     steps:
       - uses: actions/checkout@v5
-
-      # CI on main saves this cache. Release programs always compile from scratch.
-      - name: Restore dependencies
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            deps/*
-            !deps/.nimcache
-          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install latest Atlas
         run: |
@@ -359,6 +352,9 @@ jobs:
             ditto -c -k --sequesterRsrc "$RUNNER_TEMP/$package" "dist/$package.zip"
           done
 
+      - name: Start Kosmo from the finished archives
+        run: bash .github/scripts/verify-macos-archives.sh dist "$KOSMO_RELEASE_VERSION"
+
       - name: Upload macOS arm64 apps and symbols
         uses: actions/upload-artifact@v4
         with:
@@ -381,37 +377,8 @@ jobs:
         if: always() && env.KOSMO_SIGNING_KEYCHAIN != ''
         run: security delete-keychain "$KOSMO_SIGNING_KEYCHAIN"
 
-  verify-macos:
-    name: Verify release archive on macOS (${{ matrix.arch }})
-    needs: build-macos
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        # Keep the Intel fallback available on reruns without waiting for an
-        # Apple silicon runner. Both archives are still built and published.
-        include: >-
-          ${{ fromJSON(github.run_attempt == 1 &&
-              '[{"arch":"arm64","runner":"macos-15"},{"arch":"amd64","runner":"macos-15-intel"}]' ||
-              '[{"arch":"amd64","runner":"macos-15-intel"}]') }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: kosmo-macos-${{ matrix.arch }}
-          path: archives
-
-      - name: Start Kosmo from the extracted archive
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          ditto -x -k "archives/kosmo-macos-$ARCH.zip" "$RUNNER_TEMP/kosmo"
-          kosmo="$RUNNER_TEMP/kosmo/Kosmo.app/Contents/MacOS/kosmo"
-          test "$("$kosmo" --version)" = "${KOSMO_RELEASE_VERSION#v}"
-          "$kosmo" --help
-
   build-windows:
-    name: build-windows (amd64)
+    name: build (ubuntu-24.04, windows, amd64)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -447,6 +414,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           bash .github/scripts/install-atlas.sh
           atlas env "$NIM_VERSION" --binary --github-path
+
+      - name: Install the faster Windows Nim
+        run: bash .github/scripts/build-windows-nim.sh
 
       - name: Install dependencies
         run: atlas install -tuk
@@ -494,7 +464,7 @@ jobs:
             build/windowsatomics.exe
 
   verify-windows:
-    name: Verify release archive on Windows
+    name: verify (windows-2022, windows, amd64)
     needs: build-windows
     runs-on: windows-2022
     timeout-minutes: 10
@@ -552,12 +522,12 @@ jobs:
             Get-Content kosmo.out, kosmo.err
           }
 
-  publish-release-assets:
+  publish:
     if: github.event_name == 'release'
     needs:
-      - build-linux
-      - build-freebsd
-      - verify-macos
+      - build
+      - freebsd
+      - macos
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -591,13 +561,13 @@ jobs:
             dist/SHA256SUMS.txt \
             --clobber
 
-  publish-windows-release-assets:
+  publish-windows:
     if: github.event_name == 'release'
     # The other platforms publish without waiting for Windows. Wait for their
     # checksum manifest before adding Windows, so the installer keeps one list.
     needs:
       - verify-windows
-      - publish-release-assets
+      - publish
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -1,6 +1,6 @@
 # Releasing Kosmo binaries
 
-The `release-kosmo` GitHub Actions workflow builds these artifacts:
+The `Release Kosmo` GitHub Actions workflow builds these artifacts:
 
 - `kosmo-linux-amd64.tar.gz`
 - `kosmo-linux-arm64.tar.gz`
@@ -59,32 +59,42 @@ Windows job builds NimKit from Merenda's source instead, because the prebuilt
 0.40.2 DLL does not start on PCs without Vulkan.
 
 The Windows build runs Windows Nim and [WinLibs MinGW-w64 GCC](https://github.com/brechtsanders/winlibs_mingw/releases/tag/15.2.0posix-14.0.0-ucrt-r7)
-under Wine on Ubuntu. Binny loads the resulting DLL to read the Windows type
+under Wine on Ubuntu. CI first rebuilds the same Nim version without threads,
+because nim-lang.org's Windows `nim.exe` runs slowly under Wine. GCC still
+compiles the generated C. Binny loads the resulting DLL to read the Windows type
 layouts. CI verifies the executable's DWARF data and `libbacktrace` symbols
 and checks both binaries for static MinGW runtime linkage. A Windows
 runner tests HarfNim shaping, stack traces and worker shutdown, then starts
 Kosmo from the extracted ZIP with only system directories on `PATH`.
-The CI workflow builds the unit and integration test runners the same way, then
-runs them on Windows. Failures there are reported without failing CI until the
-remaining suites pass on Windows.
+The CI workflow builds the unit and integration test runners the same way. It
+runs them on Windows only when you start the workflow by hand, until the
+remaining suites pass there.
 
 Nim's instrumented stack tracing remains disabled for these builds because
 `libbacktrace` uses the compiler's native debug information without its runtime
 overhead. `libbacktrace` is an unconditional package dependency. The project
 configuration imports it except for manually selected Windows/MSVC builds.
 
-One `build-macos` job creates both archives on the same runner. It uses
+One `macos` job creates both archives on the same runner. It uses
 `macos-15` (Apple silicon) on the first attempt and `macos-15-intel` on
 reruns. Manual runs follow the same policy unless you select a specific
 runner in `macos_runner`. The job builds the native archive first, then
 cross-compiles the other architecture. Both builds check the executable
-architecture, debug symbols and signature. The native build also runs startup
-checks after signing. When cross-compiling, Binny reads layout
+architecture, debug symbols and signature. The job then starts Kosmo from both
+finished archives, using Rosetta for the Intel app. An Intel runner cannot start
+the Apple silicon app, so reruns check only the Intel one. When cross-compiling, Binny reads layout
 information from a native build of NimKit and generates the bindings from
 the target build's compiler metadata.
 
-For release builds, use **Re-run failed jobs** after a failure to retry on
-Intel. A queued job does not switch runners automatically.
+GitHub cancels a macOS job when no runner picks it up. The `Rerun dropped jobs`
+workflow then starts another attempt on Intel, up to five attempts in total. It
+repeats only the jobs that did not pass, and leaves the run alone when anything
+else failed. Releases never skip macOS, and publish once a retry passes. Pull
+requests skip the macOS builds from the third attempt. CI does not run the test
+suites on macOS, so run them locally before a release.
+
+After any other release build failure, use **Re-run failed jobs**, which also
+retries on Intel.
 
 ## Debug symbols
 
