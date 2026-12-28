@@ -1,5 +1,18 @@
 # Changes
 
+## 1.2.2
+
+- Update Merenda to 0.40.2 and Moe to its current development version.
+- Add Windows 11 and GTK4 themes, each with a dark variant.
+- Double-click selects a word and triple-click selects a paragraph in terminals,
+  including across wrapped lines. Wrapped terminal links stay clickable.
+- Menus and submenus adjust their placement near window edges.
+- On macOS, Control-A and Control-E move to the ends of the logical line in
+  multiline text fields such as the chat draft.
+- Linux and FreeBSD builds need OpenSSL 3. `kosmo-remote` does not.
+- Restore the release builds that failed for 1.2.1.
+- CI builds the Windows tests on Linux under Wine and runs them on Windows.
+
 ## 1.2.1
 
 - Keep the chat options menu inside the chat panel near the right window edge.

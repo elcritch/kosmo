@@ -9,7 +9,7 @@ on:
       version:
         description: Version embedded in manual-build binaries
         required: false
-        default: 1.2.1
+        default: 1.2.2
         type: string
       macos_runner:
         description: macOS runner for both Mac archives
@@ -49,7 +49,7 @@ permissions:
 
 env:
   NIM_VERSION: 2.4.4
-  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.2.1' }}
+  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.2.2' }}
 
 # Supersede earlier pull request runs while letting release builds finish.
 concurrency:
@@ -81,6 +81,7 @@ jobs:
             libegl1-mesa-dev \
             libgl1-mesa-dev \
             libgles2-mesa-dev \
+            libssl-dev \
             pkg-config \
             libwayland-dev \
             libwayland-egl-backend-dev \
@@ -169,6 +170,7 @@ jobs:
               libglvnd \
               mesa-libs \
               nim \
+              openssl \
               pkgconf \
               vulkan-headers \
               vulkan-loader \
@@ -177,13 +179,17 @@ jobs:
           run: |
             set -eu
             export PATH="/usr/local/nim/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
-            mkdir -p "$HOME/.local/bin"
-            bash .github/scripts/install-atlas.sh
+            mkdir -p "$HOME/.local/bin" deps
             export PKG_CONFIG_PATH="/usr/local/libdata/pkgconfig:/usr/local/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+            # The synced checkout and dependencies belong to the runner user.
+            git config --global --add safe.directory '*'
+            # FreeBSD's packaged Nim omits compiler sources that Atlas needs.
+            bash .github/scripts/setup-freebsd-nim.sh
+            export PATH="$PWD/deps/nim-$NIM_VERSION/bin:$PATH"
+            bash .github/scripts/install-atlas.sh
             atlas -v
             nim -v
             atlas install -tuk
-            bash .github/scripts/setup-freebsd-nim.sh
 
       - name: Fetch prebuilt NimKit
         shell: freebsd {0}

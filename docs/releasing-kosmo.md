@@ -17,6 +17,11 @@ The macOS, Linux and FreeBSD archives also include the standalone
 [`kosmo-remote`](agent-sessions.md#chats-over-ssh) for SSH hosts.
 It runs without NimKit or a display.
 
+NimKit uses OpenSSL 3 on Linux and FreeBSD. Most Linux desktops already include
+it. Otherwise install `libssl3` on Debian or Ubuntu, `openssl` on Arch or FreeBSD,
+or `openssl-libs` on Fedora. macOS uses the system LibreSSL, and Windows
+builds include BearSSL. `kosmo-remote` does not need a TLS library.
+
 On macOS, `Kosmo.app` embeds a signed
 copy of `libmerenda_nimkit.dylib` in `Contents/Frameworks`. You can move the app independently. The ZIP also contains a standalone copy of the library.
 
@@ -58,6 +63,8 @@ layouts. CI verifies the executable's DWARF data and `libbacktrace` symbols
 and checks both binaries for static MinGW runtime linkage. A Windows
 runner tests HarfNim shaping, stack traces and worker shutdown, then starts
 Kosmo from the extracted ZIP with only system directories on `PATH`.
+The CI workflow builds the unit and integration test runners the same way, then
+runs them on Windows.
 
 Nim's instrumented stack tracing remains disabled for these builds because
 `libbacktrace` uses the compiler's native debug information without its runtime
@@ -128,7 +135,7 @@ previous build. These tasks use Nim 2.4.4 or later, Atlas, the compiler sources,
 `nifler` and `nifmake`. Run `nim buildDynlib` after changing library build flags.
 
 On macOS, install the Xcode command line tools. On Linux or FreeBSD, install
-the development libraries for your desktop and graphics driver. FreeBSD also
+the development libraries for OpenSSL 3, your desktop and graphics driver. FreeBSD also
 uses system `libbacktrace`. On Windows use MinGW-w64 GCC and `windres`.
 Set `KOSMO_INSTALL_DIR` to change the destination, `KOSMO_BIN_DIR` for the
 macOS command link, and `KOSMO_DOC_DIR` for notices on other platforms.

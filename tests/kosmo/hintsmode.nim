@@ -7,6 +7,7 @@ import fixtures/ui
 import merenda/nimkit
 import kosmo
 import pkg/kosmo/hintsmode
+from merenda/nimkit/app/backgroundpresentation import backgroundPresentation
 from merenda/nimkit/mainthread import drainMainThreadWork
 
 proc labelEvent(value: char, text = $value): KeyEvent =
@@ -499,7 +500,8 @@ suite "Kosmo hint mode":
 
   test "workspace advertises URL opening on every platform":
     let app = newApplication("Kosmo Hint Workspace")
-    check app.workspace().supports(wfOpenUrls)
+    # Background test builds never open links in the user's browser.
+    check app.workspace().supports(wfOpenUrls) != backgroundPresentation()
 
   test "editor path hints survive Moe indentation guides":
     let
