@@ -1,4 +1,4 @@
-name: release-kosmo
+name: Release Kosmo
 
 on:
   release:
@@ -57,8 +57,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-linux:
-    name: build-linux (${{ matrix.arch }})
+  build:
+    name: build (${{ matrix.runner }}, linux, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -138,8 +138,7 @@ jobs:
             dist/kosmo-linux-${{ matrix.arch }}-symbols.tar.gz
           if-no-files-found: error
 
-  build-freebsd:
-    name: build-freebsd (amd64)
+  freebsd:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -214,8 +213,7 @@ jobs:
           path: dist/kosmo-freebsd-amd64.tar.gz
           if-no-files-found: error
 
-  build-macos:
-    name: build-macos
+  macos:
     # GitHub cancels this job when it has no macOS runner. rerun-dropped-jobs.yml
     # then starts another attempt. Pull requests skip macOS from the third attempt.
     # Releases keep trying, since they publish these archives.
@@ -377,8 +375,8 @@ jobs:
         run: security delete-keychain "$KOSMO_SIGNING_KEYCHAIN"
 
   verify-macos:
-    name: Verify release archive on macOS (${{ matrix.arch }})
-    needs: build-macos
+    name: verify (${{ matrix.runner }}, macos, ${{ matrix.arch }})
+    needs: macos
     if: github.event_name != 'pull_request' || github.run_attempt < 3
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
@@ -407,7 +405,7 @@ jobs:
           "$kosmo" --help
 
   build-windows:
-    name: build-windows (amd64)
+    name: build (ubuntu-24.04, windows, amd64)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -493,7 +491,7 @@ jobs:
             build/windowsatomics.exe
 
   verify-windows:
-    name: Verify release archive on Windows
+    name: verify (windows-2022, windows, amd64)
     needs: build-windows
     runs-on: windows-2022
     timeout-minutes: 10
@@ -551,11 +549,11 @@ jobs:
             Get-Content kosmo.out, kosmo.err
           }
 
-  publish-release-assets:
+  publish:
     if: github.event_name == 'release'
     needs:
-      - build-linux
-      - build-freebsd
+      - build
+      - freebsd
       - verify-macos
     runs-on: ubuntu-24.04
     permissions:
@@ -590,13 +588,13 @@ jobs:
             dist/SHA256SUMS.txt \
             --clobber
 
-  publish-windows-release-assets:
+  publish-windows:
     if: github.event_name == 'release'
     # The other platforms publish without waiting for Windows. Wait for their
     # checksum manifest before adding Windows, so the installer keeps one list.
     needs:
       - verify-windows
-      - publish-release-assets
+      - publish
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -1,6 +1,6 @@
 # Releasing Kosmo binaries
 
-The `release-kosmo` GitHub Actions workflow builds these artifacts:
+The `Release Kosmo` GitHub Actions workflow builds these artifacts:
 
 - `kosmo-linux-amd64.tar.gz`
 - `kosmo-linux-arm64.tar.gz`
@@ -75,7 +75,7 @@ Nim's instrumented stack tracing remains disabled for these builds because
 overhead. `libbacktrace` is an unconditional package dependency. The project
 configuration imports it except for manually selected Windows/MSVC builds.
 
-One `build-macos` job creates both archives on the same runner. It uses
+One `macos` job creates both archives on the same runner. It uses
 `macos-15` (Apple silicon) on the first attempt and `macos-15-intel` on
 reruns. Manual runs follow the same policy unless you select a specific
 runner in `macos_runner`. The job builds the native archive first, then

@@ -20,7 +20,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  tests:
+    name: tests (ubuntu-latest, 2.4.4, x11)
     # Temporarily skip macOS on Apple silicon and Intel.
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -173,13 +174,13 @@ jobs:
           retention-days: 7
 
   windows-build:
-    name: Build Windows ${{ matrix.program }} (Linux, Wine)
+    name: Build Windows ${{ matrix.group }} (Linux, Wine)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        program: [tkosmo, tintegrations]
+        group: [kosmo, integrations]
     env:
       NIM_VERSION: 2.4.4
       WINEARCH: win64
@@ -206,10 +207,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: deps/.nimcache
-          key: nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
+          key: nimcache-wine-${{ matrix.group }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
           restore-keys: |
-            nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-
-            ${{ github.ref != 'refs/heads/main' && format('nimcache-wine-{0}-nim2.4.4-', matrix.program) || '' }}
+            nimcache-wine-${{ matrix.group }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-
+            ${{ github.ref != 'refs/heads/main' && format('nimcache-wine-{0}-nim2.4.4-', matrix.group) || '' }}
 
       - name: Prepare compiler cache
         run: bash .github/scripts/prepare-nimcache.sh
@@ -232,7 +233,7 @@ jobs:
         run: bash .github/scripts/build-windows-nim.sh
 
       - name: Save the faster Windows Nim
-        if: github.ref == 'refs/heads/main' && matrix.program == 'tkosmo' && steps.windows-nim.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && matrix.group == 'kosmo' && steps.windows-nim.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/windows-nim
@@ -242,24 +243,24 @@ jobs:
         run: atlas install -tuk
 
       - name: Compile
-        run: bash .github/scripts/build-windows-tests.sh ${{ matrix.program }}
+        run: bash .github/scripts/build-windows-tests.sh t${{ matrix.group }}
 
       - name: Save compiler cache
         if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: deps/.nimcache
-          key: nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
+          key: nimcache-wine-${{ matrix.group }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-${{ matrix.program }}
-          path: build/windows-tests/${{ matrix.program }}.exe
+          name: windows-tests-${{ matrix.group }}
+          path: build/windows-tests/t${{ matrix.group }}.exe
           if-no-files-found: error
           retention-days: 1
 
   windows-tests:
-    name: Run Windows ${{ matrix.program }}
+    name: Run Windows ${{ matrix.group }}
     needs: windows-build
     # Run the program that did build, even when the other one failed.
     if: ${{ !cancelled() }}
@@ -270,13 +271,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [tkosmo, tintegrations]
+        group: [kosmo, integrations]
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/download-artifact@v4
         with:
-          name: windows-${{ matrix.program }}
+          name: windows-tests-${{ matrix.group }}
           path: build/windows-tests
 
       - name: Set up software OpenGL (Mesa)
@@ -290,4 +291,4 @@ jobs:
         shell: pwsh
         env:
           FIGDRAW_FORCE_OPENGL: '1'
-        run: ./.github/scripts/run-windows-tests.ps1 ${{ matrix.program }}
+        run: ./.github/scripts/run-windows-tests.ps1 t${{ matrix.group }}

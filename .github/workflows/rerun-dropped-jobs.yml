@@ -4,7 +4,7 @@ name: Rerun dropped jobs
 # jobs when capacity is short. Try those jobs again, up to five attempts.
 on:
   workflow_run:
-    workflows: [release-kosmo]
+    workflows: [Release Kosmo]
     types: [completed]
 
 permissions:
