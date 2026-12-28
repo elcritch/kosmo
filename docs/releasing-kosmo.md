@@ -53,9 +53,10 @@ do not need a separate `data/contentthemes` directory, and theme discovery does 
 depend on the working directory used to launch Kosmo.
 
 Kosmo release executables link the `libbacktrace` stack-trace override.
-All release jobs use Nim 2.4.4. Each job builds NimKit
-first, then compiles Kosmo using the
-bindings generated from that library.
+All release jobs use Nim 2.4.4. Each job downloads the prebuilt NimKit library
+from the matching Merenda release, then compiles Kosmo using its bindings. The
+Windows job builds NimKit from Merenda's source instead, because the prebuilt
+0.40.2 DLL does not start on PCs without Vulkan.
 
 The Windows build runs Windows Nim and [WinLibs MinGW-w64 GCC](https://github.com/brechtsanders/winlibs_mingw/releases/tag/15.2.0posix-14.0.0-ucrt-r7)
 under Wine on Ubuntu. Binny loads the resulting DLL to read the Windows type

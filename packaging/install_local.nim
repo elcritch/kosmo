@@ -333,7 +333,11 @@ proc buildKosmo(buildRoot: string, skipAtlas: bool) =
 
   if needsNimkitBuild(nimkitBuild):
     echo "Building the NimKit shared library"
-    run("nim", ["buildDynlib"])
+    var flags: seq[string]
+    when defined(windows):
+      # Nim's incremental backend makes NimKit require vulkan-1.dll at startup.
+      flags.add "-d:merenda.nimkitBackend=c"
+    run("nim", flags & "buildDynlib")
   build(buildRoot / app.command)
 
 proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild: bool) =

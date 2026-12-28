@@ -441,7 +441,7 @@ jobs:
       - name: Install dependencies
         run: atlas install -tuk
 
-      - name: Fetch prebuilt NimKit
+      - name: Build NimKit
         run: bash .github/scripts/build-release-apps.sh nimkit
 
       - name: Build Kosmo
