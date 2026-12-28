@@ -453,7 +453,7 @@ jobs:
           bash .github/scripts/install-atlas.sh
           atlas env "$NIM_VERSION" --binary --github-path
 
-      - name: Install the faster Windows compiler
+      - name: Install the faster Windows Nim
         run: bash .github/scripts/build-windows-nim.sh
 
       - name: Install dependencies

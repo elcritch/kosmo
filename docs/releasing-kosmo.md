@@ -60,8 +60,9 @@ Windows job builds NimKit from Merenda's source instead, because the prebuilt
 
 The Windows build runs Windows Nim and [WinLibs MinGW-w64 GCC](https://github.com/brechtsanders/winlibs_mingw/releases/tag/15.2.0posix-14.0.0-ucrt-r7)
 under Wine on Ubuntu. CI first rebuilds the same Nim version without threads,
-because the official Windows compiler runs slowly under Wine. Binny loads the
-resulting DLL to read the Windows type layouts. CI verifies the executable's DWARF data and `libbacktrace` symbols
+because nim-lang.org's Windows `nim.exe` runs slowly under Wine. GCC still
+compiles the generated C. Binny loads the resulting DLL to read the Windows type
+layouts. CI verifies the executable's DWARF data and `libbacktrace` symbols
 and checks both binaries for static MinGW runtime linkage. A Windows
 runner tests HarfNim shaping, stack traces and worker shutdown, then starts
 Kosmo from the extracted ZIP with only system directories on `PATH`.
