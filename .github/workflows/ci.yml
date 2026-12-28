@@ -244,6 +244,23 @@ jobs:
           bash .github/scripts/install-atlas.sh
           "$HOME/.local/bin/atlas" env "$NIM_VERSION" --binary --github-path
 
+      - name: Restore the faster Windows compiler
+        id: windows-nim
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/windows-nim
+          key: windows-nim-${{ env.NIM_VERSION }}-${{ hashFiles('.github/scripts/build-windows-nim.sh') }}
+
+      - name: Install the faster Windows compiler
+        run: bash .github/scripts/build-windows-nim.sh
+
+      - name: Save the faster Windows compiler
+        if: github.ref == 'refs/heads/main' && matrix.program == 'tkosmo' && steps.windows-nim.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/windows-nim
+          key: windows-nim-${{ env.NIM_VERSION }}-${{ hashFiles('.github/scripts/build-windows-nim.sh') }}
+
       - name: Install Atlas dependencies
         run: atlas install -tuk
 
