@@ -255,6 +255,9 @@ suite "Kosmo":
     defer:
       editor.close()
     let themes = editor.availableMoeThemes()
+    # Settings selects the starting theme's row by its identifier.
+    let startingTheme = editor.activeMoeThemeIdentifier()
+    check themes.anyIt(it.identifier == startingTheme)
     for expectedName in [
       "Catppuccin Latte", "Catppuccin Mocha", "Cyberdream Dark", "Cyberdream Light",
       "Dark Orchid", "Dayfox", "Dracula", "Everforest Dark", "Everforest Light",

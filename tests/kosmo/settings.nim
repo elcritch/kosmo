@@ -334,7 +334,7 @@ suite "Kosmo settings":
       choice.checkVisibleIn(frontend.contentView)
       check frontend.statusLabel.frame().maxX < choice.frame().minX
       choice.openPopup()
-      let popup = choice.superview().popupIn()
+      let popup = frontend.contentView.popupIn()
       require not popup.isNil
       check popup.rectToView(popup.bounds(), frontend.contentView).maxY <=
         choiceFrame.minY

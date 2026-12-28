@@ -1,5 +1,8 @@
 # Run a test program built by build-windows-tests.sh on a Windows machine.
-param([Parameter(Mandatory)] [string] $Name)
+param(
+  [Parameter(Mandatory)] [string] $Name,
+  [int] $SuiteTimeoutSeconds = 120
+)
 $ErrorActionPreference = 'Stop'
 
 # The programs embed source paths from their build under Wine, Z:\tmp\k. Map the
@@ -19,8 +22,6 @@ $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\W
 $program = "Z:\tmp\k\build\windows-tests\$Name.exe"
 Set-Location 'Z:\tmp\k'
 
-# Match run-test-suites.sh: a fresh process for each group of suites bounds the
-# GUI resources that one process retains.
 $env:NIMTEST_COLOR = 'never'
 $env:NIMTEST_OUTPUT_LVL = 'PRINT_ALL'
 $suites = @(& $program '::__kosmo_discover_suites__' |
@@ -30,14 +31,32 @@ $suites = @(& $program '::__kosmo_discover_suites__' |
 if ($suites.Count -eq 0) { throw "No unittest suites found in $program" }
 Remove-Item Env:NIMTEST_OUTPUT_LVL
 
-$failed = 0
-for ($offset = 0; $offset -lt $suites.Count; $offset += 8) {
-  $last = [Math]::Min($offset + 7, $suites.Count - 1)
-  $filters = @($suites[$offset..$last] | ForEach-Object { "${_}::*" })
-  & $program @filters
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "::error::$Name exited with code $LASTEXITCODE in: $($suites[$offset..$last] -join ', ')"
-    $failed++
+# Run each suite in its own process. A failed `require` ends the process, and a
+# hung test must not use up the whole job, so neither can hide other suites.
+$output = Join-Path $env:RUNNER_TEMP 'suite.out'
+$errors = Join-Path $env:RUNNER_TEMP 'suite.err'
+$failed = @()
+foreach ($suite in $suites) {
+  $process = Start-Process -FilePath $program -ArgumentList "`"${suite}::*`"" `
+    -NoNewWindow -PassThru -RedirectStandardOutput $output -RedirectStandardError $errors
+  # Keep the handle open. Without it, ExitCode is empty after the process exits.
+  $null = $process.Handle
+  $result = 'passed'
+  if (-not $process.WaitForExit($SuiteTimeoutSeconds * 1000)) {
+    taskkill /T /F /PID $process.Id | Out-Null
+    $process.WaitForExit()
+    $result = "did not finish within $SuiteTimeoutSeconds seconds"
+  }
+  elseif ($process.ExitCode -ne 0) {
+    $result = "exited with code $($process.ExitCode)"
+  }
+  Write-Host "::group::$suite $result"
+  # Every process also lists the suites it skips.
+  Get-Content $output, $errors | Where-Object { $_ -and $_ -notmatch '^\[Suite\] ' }
+  Write-Host '::endgroup::'
+  if ($result -ne 'passed') {
+    Write-Host "::error::$suite $result"
+    $failed += $suite
   }
 }
-if ($failed -gt 0) { throw "$failed of $Name's suite groups failed." }
+if ($failed) { throw "$($failed.Count) of $($suites.Count) suites failed: $($failed -join ', ')" }

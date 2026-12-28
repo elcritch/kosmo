@@ -776,6 +776,8 @@ proc newKosmoEditor*(
   ## Create an editor with Moe's default configuration and optional initial text.
   startMoeMessageForwarding()
   var config = newEditorConfig()
+  # Moe leaves an unchosen theme unnamed. Name it so settings can select it.
+  config.theme = defaultTheme()
   config.standard.mouse = true
   config.standard.mouseScrollMovesCursor = false
   config.standard.statusLine = false
