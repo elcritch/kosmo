@@ -12,6 +12,7 @@
 - Linux and FreeBSD builds need OpenSSL 3. `kosmo-remote` does not.
 - Restore the release builds that failed for 1.2.1.
 - CI builds the Windows tests on Linux under Wine and runs them on Windows.
+- CI reuses compiler output from the latest `main` build.
 
 ## 1.2.1
 

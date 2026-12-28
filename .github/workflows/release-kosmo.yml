@@ -92,11 +92,15 @@ jobs:
             libxkbcommon-dev \
             libxrender-dev
 
-      - name: Cache packages
-        uses: actions/cache@v4
+      # CI on main saves this cache for amd64. Release programs always compile from
+      # scratch.
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
         with:
-          path: deps/
-          key: kosmo-release-${{ runner.os }}-${{ runner.arch }}-linux-${{ matrix.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install latest Atlas
         run: |
@@ -225,11 +229,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Cache packages
-        uses: actions/cache@v4
+      # CI on main saves this cache. Release programs always compile from scratch.
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
         with:
-          path: deps/
-          key: kosmo-release-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install latest Atlas
         run: |
@@ -424,11 +431,14 @@ jobs:
       - name: Install Windows Nim and MinGW-w64
         run: bash .github/scripts/setup-windows-release.sh
 
-      - name: Cache packages
-        uses: actions/cache@v4
+      # CI on main saves this cache. Release programs always compile from scratch.
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
         with:
-          path: deps/
-          key: kosmo-release-windows-amd64-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install Atlas and host Nim for dependency setup
         run: |

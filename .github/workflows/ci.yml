@@ -8,6 +8,13 @@ on:
     branches: [main]
 
 # Only runs for the same PR share a group. Keep main and manual runs independent.
+#
+# Jobs on the same platform share one dependency cache and keep separate compiler
+# caches. Only main saves them, so every pull request starts from the latest main
+# build and cannot push main's caches out of GitHub's 10 GB limit. A changed
+# kosmo.nimble or atlas.config makes main build from scratch, which drops stale
+# files from its caches. Pull requests that change them still start from main's
+# latest compiler cache. The release workflow restores the dependency caches.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -19,10 +26,26 @@ jobs:
     steps: &test_steps
       - uses: actions/checkout@v5
 
-      - uses: actions/cache@v4
+      - name: Restore dependencies
+        id: deps
+        uses: actions/cache/restore@v4
         with:
-          path: deps
-          key: ${{ runner.os }}-${{ runner.arch }}-atlas-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-tests-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
+          restore-keys: |
+            nimcache-tests-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-
+            ${{ github.ref != 'refs/heads/main' && format('nimcache-tests-{0}-{1}-nim2.4.4-', runner.os, runner.arch) || '' }}
+
+      - name: Prepare compiler cache
+        run: bash .github/scripts/prepare-nimcache.sh
 
       - name: Install Atlas and Nim
         run: |
@@ -65,6 +88,15 @@ jobs:
       - name: Install Atlas dependencies
         run: atlas install -tuk
 
+      - name: Save dependencies
+        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+
       - name: Check test imports
         run: nim e --skipParentCfg:on --skipProjCfg:on .github/scripts/check_test_imports.nims
 
@@ -95,6 +127,13 @@ jobs:
           else
             atlas-run tests integrations
           fi
+
+      - name: Save compiler cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-tests-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
 
       - name: Collect macOS test crash reports
         if: failure() && runner.os == 'macOS'
@@ -174,10 +213,25 @@ jobs:
           sudo apt-get install -y --no-install-recommends wine wine64 xvfb xauth unzip
           bash .github/scripts/setup-windows-release.sh
 
-      - uses: actions/cache@v4
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
         with:
-          path: deps
-          key: windows-${{ matrix.program }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
+          restore-keys: |
+            nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-
+            ${{ github.ref != 'refs/heads/main' && format('nimcache-wine-{0}-nim2.4.4-', matrix.program) || '' }}
+
+      - name: Prepare compiler cache
+        run: bash .github/scripts/prepare-nimcache.sh
 
       # Atlas resolves dependencies on Linux. The Windows compiler builds them.
       - name: Install Atlas and Nim
@@ -191,6 +245,13 @@ jobs:
 
       - name: Compile
         run: bash .github/scripts/build-windows-tests.sh ${{ matrix.program }}
+
+      - name: Save compiler cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
 
       - uses: actions/upload-artifact@v4
         with:
