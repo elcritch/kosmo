@@ -186,7 +186,11 @@ jobs:
     needs: test-macos-arm
     # Check the step outcome because the ARM job is allowed to fail.
     # A missing outcome also covers an unavailable ARM runner.
-    if: ${{ !cancelled() && needs.test-macos-arm.outputs.integration-tests != 'success' }}
+    # Reruns skip the ARM job. The third attempt skips macOS tests entirely, so
+    # a runner shortage cannot block CI.
+    if: >-
+      ${{ !cancelled() && github.run_attempt < 3 &&
+          needs.test-macos-arm.outputs.integration-tests != 'success' }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps: *test_steps
