@@ -522,7 +522,10 @@ jobs:
           $name = 'kosmo-windows-amd64'
           Expand-Archive -LiteralPath "archives/$name.zip" -DestinationPath $name
           $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
-          $process = Start-Process -FilePath "$PWD/$name/kosmo.exe" -PassThru
+          $process = Start-Process -FilePath "$PWD/$name/kosmo.exe" -PassThru `
+            -RedirectStandardOutput kosmo.out -RedirectStandardError kosmo.err
+          # Keep the handle open so ExitCode is available after the process exits.
+          $null = $process.Handle
           try {
             if (-not $process.WaitForInputIdle(30000)) {
               throw "$name Kosmo did not become ready within 30 seconds."
@@ -536,6 +539,7 @@ jobs:
               Stop-Process -Id $process.Id -Force
               $process.WaitForExit()
             }
+            Get-Content kosmo.out, kosmo.err
           }
 
   publish-release-assets:
