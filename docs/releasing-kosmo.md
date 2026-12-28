@@ -54,15 +54,12 @@ depend on the working directory used to launch Kosmo.
 
 Kosmo release executables link the `libbacktrace` stack-trace override.
 All release jobs use Nim 2.4.4. Each job downloads the prebuilt NimKit library
-from the matching Merenda release, then compiles Kosmo using its bindings. The
-Windows job builds NimKit from Merenda's source instead, because the prebuilt
-0.40.2 DLL does not start on PCs without Vulkan.
+from the matching Merenda release, then compiles Kosmo using its bindings.
 
 The Windows build runs Windows Nim and [WinLibs MinGW-w64 GCC](https://github.com/brechtsanders/winlibs_mingw/releases/tag/15.2.0posix-14.0.0-ucrt-r7)
 under Wine on Ubuntu. CI first rebuilds the same Nim version without threads,
 because nim-lang.org's Windows `nim.exe` runs slowly under Wine. GCC still
-compiles the generated C. Binny loads the resulting DLL to read the Windows type
-layouts. CI verifies the executable's DWARF data and `libbacktrace` symbols
+compiles the generated C. CI verifies the executable's DWARF data and `libbacktrace` symbols
 and checks both binaries for static MinGW runtime linkage. A Windows
 runner tests HarfNim shaping, stack traces and worker shutdown, then starts
 Kosmo from the extracted ZIP with only system directories on `PATH`.
@@ -75,7 +72,7 @@ Nim's instrumented stack tracing remains disabled for these builds because
 overhead. `libbacktrace` is an unconditional package dependency. The project
 configuration imports it except for manually selected Windows/MSVC builds.
 
-One `macos` job creates both archives on the same runner. It uses
+One macOS job creates both archives on the same runner. It uses
 `macos-15` (Apple silicon) on the first attempt and `macos-15-intel` on
 reruns. Manual runs follow the same policy unless you select a specific
 runner in `macos_runner`. The job builds the native archive first, then

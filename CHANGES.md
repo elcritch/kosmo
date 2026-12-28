@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Update Merenda to 0.40.4.
+- Split Markdown previews of the same file share one parsed document in released
+  builds.
+
 ## 1.2.2
 
 - Update Merenda to 0.40.2 and Moe to its current development version.
