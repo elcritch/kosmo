@@ -3,7 +3,7 @@
 import std/[atomics, isolation, monotimes, os, sets, strutils, tables, times, unicode]
 from std/options import Option, some, none, isSome, get
 import sigils/[core, threadProxies, threads]
-import sigils/smartptrs
+import thetos/sharedptr
 import merenda/nimkit
 import merenda/nimkit/[core as nimkitSelectors, mainthread, viewgeometry]
 import merenda/foundation/[backgroundworkers, backrefs]

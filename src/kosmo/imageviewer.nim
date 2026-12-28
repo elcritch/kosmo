@@ -1,7 +1,7 @@
 ## A read-only raster document. Only the worker opens files or decodes pixels.
 import std/[isolation, math, os, strutils]
 import sigils/[core, threadProxies, threads]
-import sigils/smartptrs
+import thetos/sharedptr
 import
   merenda/nimkit/
     [accessibility, containers, controls, core, drawing, text, view, viewgeometry]

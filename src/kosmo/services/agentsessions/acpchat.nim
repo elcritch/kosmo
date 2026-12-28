@@ -1,7 +1,7 @@
 ## Connect ACPort's peer callbacks to the serialized Kosmo session worker.
 import std/[atomics, json, options, os, strtabs, strutils]
 import acport
-import sigils/smartptrs
+import thetos/sharedptr
 import ../../packageversion
 import ./[types, patches]
 

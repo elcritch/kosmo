@@ -4,7 +4,6 @@ import std/[os, tempfiles, unittest]
 import figdraw/windowing/siwinshim
 
 import merenda/nimkit
-import ../support/nimkitexports
 import kosmo
 
 proc buttonWithTitle(view: View, title: string): Button =
@@ -28,8 +27,7 @@ proc clickModalButton(window: nimkit.Window, title: string): bool =
   window.clickAt(button.pointToWindow(button.bounds().rectCenter()))
 
 suite "NimKit native window lifecycle":
-  testNeeding HasNativeWindowAccess,
-    "native Kosmo close closes its independent settings window":
+  test "native Kosmo close closes its independent settings window":
     block nativeKosmoClose:
       let
         app = newApplication("Native Kosmo Close Test")
@@ -42,9 +40,8 @@ suite "NimKit native window lifecycle":
         require not settings.isNil
         check app.runForFrames(2) == 2
         check frontend.window.nativeReady
-        let nativeWindow = frontend.window.nativeWindowOrNil()
-        require not nativeWindow.isNil
-        siwinshim.close(nativeWindow)
+        require not frontend.window.nativeWindowOrNil().isNil
+        frontend.window.closeNativeWindow()
         check frontend.window.isClosed
         check settings.window.isClosed
       except CatchableError:
@@ -53,8 +50,7 @@ suite "NimKit native window lifecycle":
       finally:
         frontend.close()
 
-  testNeeding HasNativeWindowAccess,
-    "a window-manager close request reviews unsaved editors first":
+  test "a window-manager close request reviews unsaved editors first":
     block nativeCloseRequest:
       let
         root = createTempDir("kosmo-native-close-request-", "")

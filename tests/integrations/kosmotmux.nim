@@ -5,7 +5,7 @@ when defined(posix):
   import merenda/foundation/backrefs
   import kosmo, pkg/kosmo/cliopen
   import merenda/nimkit
-  import ../support/[mainthreadpolling, nimkitexports, terminalhelpers]
+  import ../support/[mainthreadpolling, terminalhelpers]
   import merenda/services/backgroundprocesses
 
   template awaitCondition(condition: untyped) =
@@ -175,8 +175,7 @@ when defined(posix):
         require frontend.documentTabs.closeTab(original)
         check view.inputWriter.isNil
         check view.viewportResized.isNil
-        when HasTerminalSessionState:
-          awaitCondition(session.pendingCommands() == 0)
+        awaitCondition(session.pendingCommands() == 0)
         awaitCondition(session.screenInfo().scrollbackCount == 0)
         check tmux(["has-session", "-t", "work"]).exitCode == 0
         awaitCondition(

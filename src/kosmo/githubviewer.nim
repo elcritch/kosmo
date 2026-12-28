@@ -2,7 +2,7 @@
 
 import std/[atomics, monotimes, options, os, strutils, tables, times]
 import sigils/[core, threadProxies, threads]
-import sigils/smartptrs
+import thetos/sharedptr
 import merenda/foundation/backrefs
 import merenda/foundation/urls
 import merenda/nimkit/core as nimkitCore

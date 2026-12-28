@@ -7,7 +7,6 @@ import sigils/threads
 import merenda/nimkit
 import kosmo
 import fixtures/ui
-import ../support/nimkitexports
 from ../nimkit/fixtures/rendergeometry import resolvedNodes
 
 const
@@ -693,8 +692,7 @@ suite "Kosmo":
     check fileUrlOpened
     check frontend.editorView.editor.bufferCursor() == KosmoBufferCursor(line: 1)
 
-  testNeeding HasImageCache,
-    "closing the last Markdown tab releases its rendered images":
+  test "closing the last Markdown tab releases its rendered images":
     let
       root = createTempDir("merenda-kosmo-markdown-close-", "")
       markdownPath = root / "README.md"
@@ -706,7 +704,7 @@ suite "Kosmo":
       removeFile(imagePath)
       removeDir(root)
 
-    clearImageCache()
+    nimkit.clearImageCache()
     let frontend = newKosmoApplication(newApplication("Kosmo Markdown Close Test"))
     defer:
       frontend.close()
@@ -723,7 +721,7 @@ suite "Kosmo":
         foundImage = true
         break
     require foundImage
-    check hasImage(renderedImageId)
+    check nimkit.hasImage(renderedImageId)
     check frontend.documentTabs.len == 1
 
     check frontend.documentTabs.closeTab(frontend.documentTabs[0])
@@ -731,7 +729,7 @@ suite "Kosmo":
     check frontend.editorPane.markdownView.markdown == ""
     require frontend.editorPane.markdownView.waitForMarkdownParsing()
     discard buildRenders(frontend.editorPane.markdownView)
-    check not hasImage(renderedImageId)
+    check not nimkit.hasImage(renderedImageId)
 
   test "application shortcuts save close and cycle the focused editor tabs":
     let

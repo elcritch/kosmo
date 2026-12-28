@@ -2,12 +2,12 @@
 import std/[monotimes, os, strutils, tempfiles, times, unittest]
 
 import sigils/threads
-import ../support/[mainthreadpolling, nimkitexports, terminalhelpers]
+import ../support/[mainthreadpolling, terminalhelpers]
 import fixtures/ui
 import merenda/nimkit
 import kosmo
 import pkg/kosmo/hintsmode
-when not UsesSharedNimKit:
+when not defined(merendaNimkitDynlib):
   from merenda/nimkit/app/backgroundpresentation import backgroundPresentation
 
 proc labelEvent(value: char, text = $value): KeyEvent =
@@ -168,8 +168,7 @@ suite "Kosmo hint mode":
     check not kosmoHintsVisible(editorView)
     check pasteboard.plainText() == "gamma"
 
-  testNeeding HasTerminalSessionState,
-    "terminal word hints collect from the visible screen":
+  test "terminal word hints collect from the visible screen":
     let
       app = newApplication("Kosmo Terminal Hints")
       frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -194,8 +193,7 @@ suite "Kosmo hint mode":
     check pasteboard.plainText() == "beta"
     check frontend.window.firstResponder() == Responder(terminal)
 
-  testNeeding HasTerminalSessionState,
-    "terminal insert hints type the picked location into the terminal":
+  test "terminal insert hints type the picked location into the terminal":
     let
       root = createTempDir("kh-insert-", "")
       source = root / "insert.nim"
@@ -224,8 +222,7 @@ suite "Kosmo hint mode":
     # idle test session has no program, so the write attempt is recorded.
     check terminal.lastInputError() != ""
 
-  testNeeding HasTerminalSessionState,
-    "plain F6 falls through to the terminal without visible links":
+  test "plain F6 falls through to the terminal without visible links":
     let
       app = newApplication("Kosmo F6 Fallthrough")
       frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -502,7 +499,7 @@ suite "Kosmo hint mode":
 
   test "workspace advertises URL opening on every platform":
     let app = newApplication("Kosmo Hint Workspace")
-    when UsesSharedNimKit:
+    when defined(merendaNimkitDynlib):
       check app.workspace().supports(wfOpenUrls)
     else:
       # Background test builds never open links in the user's browser.

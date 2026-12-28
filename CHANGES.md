@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Update Merenda to 0.40.4.
+- Update Merenda to 0.40.5.
 - Split Markdown previews of the same file share one parsed document in released
   builds.
 

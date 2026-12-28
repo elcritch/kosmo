@@ -9,7 +9,7 @@ import
 
 from matter/engine import hasActiveScope
 import sigils/[core, threadProxies, threads]
-import sigils/smartptrs
+import thetos/sharedptr
 
 import moepkg/highlight as moeHighlight
 import moepkg/syntax/matter_backend as moeMatter
