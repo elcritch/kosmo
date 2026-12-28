@@ -27,6 +27,9 @@
 - Use `unittest` with descriptive `suite` and `test` names.
 - Add tests under `tests/`, mirroring module names where practical.
 - CI builds the Windows test runners on Linux under Wine with `.github/scripts/build-windows-tests.sh`. Manual CI runs also run them on Windows with `.github/scripts/run-windows-tests.ps1`.
+- CI builds and runs the tests with Merenda's shared NimKit library, as the released apps do. To do the same locally, run `.github/scripts/fetch-nimkit.sh`, then pass `-- -d:merenda.nimkitDynlib -d:nativeLibrary=<absolute path to the library in deps/merenda/build>` to `atlas-run tests`.
+- Use only NimKit's public modules in tests. When a test needs something the shared library does not export, wrap it in `testNeeding` from `tests/support/nimkitexports.nim`, which skips it there. Ask for the export in Merenda.
+- In tests that wait without an application loop, call `pollMainThread` from `tests/support/mainthreadpolling.nim`. The shared library has its own scheduler, which polling Kosmo's thread alone does not reach.
 - Import `support/backgroundwindows` first in both test runners to request background presentation for native windows. Set `MERENDA_BACKGROUND=0` to interact with test windows.
 - Keep tests deterministic and avoid network access unless the test explicitly targets networking.
 
