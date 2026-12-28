@@ -233,11 +233,19 @@ suite "Workspace resource lifetimes":
       # Git waits for stdin until its allowed deadline; no shell or sleep child
       # is needed. Observe the running subprocess before testing settlement.
       emit worker.runBoundedGit(root, control)
-      while processResourceUsage().childProcesses <= baseline.childProcesses and
-          not control[].finished.load(moAcquire) and getMonoTime() < deadline:
+      # macOS briefly counts each failed PATH attempt as a child while it looks
+      # for Git, so wait until several readings in a row include the process.
+      const stableReadings = 10
+      var readings = 0
+      while readings < stableReadings and not control[].finished.load(moAcquire) and
+          getMonoTime() < deadline:
+        if processResourceUsage().childProcesses > baseline.childProcesses:
+          inc readings
+        else:
+          readings = 0
         discard app.runForFrames(1)
         sleep(1)
-      require processResourceUsage().childProcesses > baseline.childProcesses
+      require readings == stableReadings
       let started = getMonoTime()
       let current = settledUsage(app, baseline, deadline)
       checkpoint "settlement elapsed: " & $(getMonoTime() - started) & "; baseline: " &
