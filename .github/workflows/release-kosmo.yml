@@ -233,15 +233,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # CI on main saves this cache. Release programs always compile from scratch.
-      - name: Restore dependencies
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            deps/*
-            !deps/.nimcache
-          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
-
       - name: Install latest Atlas
         run: |
           mkdir -p "$HOME/.local/bin"

@@ -89,7 +89,8 @@ GitHub cancels a macOS job when no runner picks it up. The `Rerun dropped jobs`
 workflow then starts another attempt on Intel, up to five attempts in total. It
 repeats only the jobs that did not pass, and leaves the run alone when anything
 else failed. Releases never skip macOS, and publish once a retry passes. Pull
-requests skip the macOS builds and tests from the third attempt.
+requests skip the macOS builds from the third attempt. CI does not run the test
+suites on macOS, so run them locally before a release.
 
 After any other release build failure, use **Re-run failed jobs**, which also
 retries on Intel.

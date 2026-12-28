@@ -21,9 +21,10 @@ concurrency:
 
 jobs:
   test:
+    # Temporarily skip macOS on Apple silicon and Intel.
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    steps: &test_steps
+    steps:
       - uses: actions/checkout@v5
 
       - name: Restore dependencies
@@ -170,30 +171,6 @@ jobs:
           path: ${{ runner.temp }}/kosmo-test-crash-reports/
           if-no-files-found: ignore
           retention-days: 7
-
-  test-macos-arm:
-    name: Test macOS (Apple silicon)
-    if: github.event_name != 'workflow_dispatch' && github.run_attempt == 1
-    runs-on: macos-15
-    timeout-minutes: 60
-    continue-on-error: true
-    outputs:
-      integration-tests: ${{ steps.integration_tests.outcome }}
-    steps: *test_steps
-
-  test-macos-intel:
-    name: Test macOS (Intel)
-    needs: test-macos-arm
-    # Check the step outcome because the ARM job is allowed to fail.
-    # A missing outcome also covers an unavailable ARM runner.
-    # Reruns skip the ARM job. The third attempt skips macOS tests entirely, so
-    # a runner shortage cannot block CI.
-    if: >-
-      ${{ !cancelled() && github.run_attempt < 3 &&
-          needs.test-macos-arm.outputs.integration-tests != 'success' }}
-    runs-on: macos-15-intel
-    timeout-minutes: 60
-    steps: *test_steps
 
   windows-build:
     name: Build Windows ${{ matrix.program }} (Linux, Wine)

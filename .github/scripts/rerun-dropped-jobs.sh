@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rerun the jobs GitHub dropped because no runner picked them up. Leave the run
-# alone when anything else that blocks it failed or was cancelled.
+# alone when anything else in it failed or was cancelled.
 set -euo pipefail
 
 run_id=${1:?expected a workflow run ID}
@@ -11,12 +11,10 @@ IFS=$'\t' read -r event attempt head_sha head_repo head_branch < <(
   gh api "repos/$repo/actions/runs/$run_id" --jq \
     '[.event, .run_attempt, .head_sha, .head_repository.full_name, .head_branch] | @tsv'
 )
-# The Windows test runs in ci.yml report failures without blocking CI.
 jobs=$(gh api --paginate "repos/$repo/actions/runs/$run_id/jobs?per_page=100" --jq \
-  '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
-    | select(.name | startswith("Run Windows ") | not) | [.id, .name] | @tsv')
+  '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.id, .name] | @tsv')
 if [[ -z "$jobs" ]]; then
-  echo "Every blocking job passed or was skipped"
+  echo "Every job passed or was skipped"
   exit 0
 fi
 
