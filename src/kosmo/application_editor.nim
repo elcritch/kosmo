@@ -740,8 +740,7 @@ proc sharedMarkdownOwner(
     language: string,
 ): nimkit.MarkdownDocumentOwner =
   if controller.isNil or controller.markdownCacheClosed or
-      view.syntaxHighlighter() !=
-      nimkit.SyntaxHighlighter(nimkit.matterSyntaxHighlighter):
+      view.syntaxHighlighter() != nimkit.defaultMarkdownSyntaxHighlighter():
     return
   let revision = controller.editor.viewerGrammarRevision()
   for item in controller.markdownOwners:
@@ -4560,7 +4559,9 @@ protocol KosmoMarkdownHintSurface of KosmoHintSurfaceProtocol:
 
 proc newKosmoMarkdownView(editorView: KosmoEditorView): KosmoMarkdownView =
   result = KosmoMarkdownView()
-  result.initMarkdownViewFields(syntaxHighlighter = nimkit.matterSyntaxHighlighter)
+  # Keep NimKit's default highlighter. A shared NimKit shares documents and colors
+  # code in the background only for its own copy of that procedure.
+  result.initMarkdownViewFields()
   result.scrollView().controlScrollMultiplier = KosmoControlScrollMultiplier
   discard result.withProtocol(MarkdownReaderPresentation)
   discard result.withProtocol(KosmoMarkdownHintSurface)
