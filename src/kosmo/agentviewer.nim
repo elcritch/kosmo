@@ -2097,7 +2097,8 @@ proc waitForAgentSessions*(panel: KosmoAgentPanel, timeoutMilliseconds = 60_000)
   while getMonoTime() < deadline:
     discard panel.pollTranscripts()
     discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    # A shared NimKit has its own scheduler, which this polls before queued work.
+    discard panel.markdownView.pollMarkdownParsing()
     if not panel.sending and not panel.loading and not panel.refreshPending and
         not panel.markdownView.isMarkdownParsing() and
         not panel.markdownView.isMarkdownRendering() and

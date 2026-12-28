@@ -2,8 +2,8 @@ import std/[json, monotimes, os, sequtils, strutils, tempfiles, times, unittest]
 import sigils/threads
 import merenda/nimkit
 import merenda/nimkit/app/diagnostics
-import merenda/foundation/mainthreadwork
 import kosmo/services/git/processes
+import ../support/mainthreadpolling
 import kosmo
 
 proc headingDisclosure(panel: KosmoGitHubPanel, title: string): Button =
@@ -31,8 +31,7 @@ proc buttonWithTitle(view: View, title: string): Button =
 proc waitForMarker(path: string): bool =
   let deadline = getMonoTime() + initDuration(seconds = 10)
   while getMonoTime() < deadline:
-    discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    pollMainThread()
     if fileExists(path):
       return true
     sleep(1)
@@ -554,8 +553,7 @@ suite "GitHub CLI document integration":
     while getMonoTime() < deadline and
         panel.snapshot.items[1].jobs[0].state != ghjsPassed:
       discard panel.pollRepositoryRefresh()
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       sleep(1)
     check panel.snapshot.items[1].jobs[0].state == ghjsPassed
     let pullSection = panel.headingDisclosure("Pull Requests (1)")
@@ -583,8 +581,7 @@ suite "GitHub CLI document integration":
     let disabledDeadline = getMonoTime() + initDuration(milliseconds = 200)
     while getMonoTime() < disabledDeadline:
       check not panel.pollRepositoryRefresh()
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       sleep(1)
     check readFile(root / "pr-request-count") == reads
     check panel.snapshot.items[1].jobs[0].state == ghjsPassed
@@ -618,8 +615,7 @@ suite "GitHub CLI document integration":
     let debounceDeadline = getMonoTime() + initDuration(milliseconds = 450)
     while getMonoTime() < debounceDeadline:
       check not panel.pollRepositoryRefresh()
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       sleep(1)
     require panel.autoRefreshSwitch.tryToPerform(
       performClick(), DynamicAgent(panel.autoRefreshSwitch)
@@ -718,15 +714,14 @@ suite "GitHub CLI document integration":
       let automaticDeadline = getMonoTime() + initDuration(seconds = 10)
       while getMonoTime() < automaticDeadline and
           panel.snapshot.items[1].jobs[0].state != ghjsPassed:
-        discard getCurrentSigilThread().pollAll(NonBlocking)
-        discard drainMainThreadWork()
+        pollMainThread()
         sleep(1)
       check panel.snapshot.items[1].jobs[0].state == ghjsPassed
       require panel.autoRefreshSwitch.tryToPerform(
         performClick(), DynamicAgent(panel.autoRefreshSwitch)
       )
       require panel.waitForGitHub()
-      app.setAppearance(initAppearance(initMacOSDarkTheme()))
+      app.setAppearance(initAppearance(initThemeByName("macos-dark")))
       let expectedStyle =
         frontend.editorPane.markdownControls.markdownPresentationStyle()
       check panel.markdownView.markdownStyle().backgroundColor ==

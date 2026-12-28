@@ -139,6 +139,7 @@ jobs:
           if-no-files-found: error
 
   freebsd:
+    name: build (ubuntu-24.04, freebsd, amd64)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -214,6 +215,11 @@ jobs:
           if-no-files-found: error
 
   macos:
+    # One job builds both archives. Keep this runner the same as runs-on.
+    name: >-
+      build (${{ (inputs.macos_runner != 'auto' && inputs.macos_runner) ||
+          (github.run_attempt > 1 && 'macos-15-intel') || 'macos-15'
+      }}, macos, arm64 + amd64)
     # GitHub cancels this job when it has no macOS runner. rerun-dropped-jobs.yml
     # then starts another attempt. Pull requests skip macOS from the third attempt.
     # Releases keep trying, since they publish these archives.
@@ -421,7 +427,7 @@ jobs:
       - name: Install dependencies
         run: atlas install -tuk
 
-      - name: Build NimKit
+      - name: Fetch prebuilt NimKit
         run: bash .github/scripts/build-release-apps.sh nimkit
 
       - name: Build Kosmo

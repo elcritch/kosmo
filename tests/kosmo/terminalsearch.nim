@@ -1,7 +1,7 @@
 ## Terminal scrollback search and Kosmo's floating search controls.
 
 import std/[strutils, unicode, unittest]
-import ../support/terminalhelpers
+import ../support/[nimkitexports, terminalhelpers]
 
 import merenda/nimkit
 import kosmo
@@ -15,7 +15,8 @@ func center(rect: Rect): Point =
   )
 
 suite "Kosmo terminal search":
-  test "search centers older output and keeps the latest matches at the history end":
+  testNeeding HasTerminalSessionState,
+    "search centers older output and keeps the latest matches at the history end":
     let
       session = newTerminalViewSession(columns = 20, rows = 5)
       terminal = newKosmoTerminalView(session)
@@ -92,7 +93,8 @@ suite "Kosmo terminal search":
     check terminal.searchMatchCount() == 3
     check terminal.selection().anchor.row == 20
 
-  test "Reni matches keep Unicode cells and cross wrapped output":
+  testNeeding HasTerminalSessionState,
+    "Reni matches keep Unicode cells and cross wrapped output":
     let session = newTerminalViewSession(columns = 6, rows = 4)
     session.processOutput("λ猫catDOG\r\nend")
     session.waitForCommands()
@@ -116,7 +118,8 @@ suite "Kosmo terminal search":
     expect TextSearchError:
       discard terminalSearchMatches(session, "[", regularExpression = true)
 
-  test "positions account for combining cells, wide cells, and hard line breaks":
+  testNeeding HasTerminalSessionState,
+    "positions account for combining cells, wide cells, and hard line breaks":
     let session = newTerminalViewSession(columns = 10, rows = 3)
     session.processOutput("a猫e\u0301z\r\nnext")
     session.waitForCommands()
@@ -172,7 +175,8 @@ suite "Kosmo terminal search":
         anchor: initTerminalPosition(0, 4), extent: initTerminalPosition(1, 4)
       )
 
-  test "terminal expression controls recover from invalid queries":
+  testNeeding HasTerminalSessionState,
+    "terminal expression controls recover from invalid queries":
     let
       session = newTerminalViewSession(columns = 20, rows = 3)
       terminal = newKosmoTerminalView(session, frame = rect(0, 0, 640, 320))
@@ -210,7 +214,8 @@ suite "Kosmo terminal search":
     check toggle.state == bsOff
     check terminal.searchMatchCount() == 2
 
-  test "find shortcuts start at the bottom and traverse older output first":
+  testNeeding HasTerminalSessionState,
+    "find shortcuts start at the bottom and traverse older output first":
     let
       session = newTerminalViewSession(columns = 20, rows = 4)
       terminal = newKosmoTerminalView(session, frame = rect(0, 0, 640, 320))
@@ -243,7 +248,8 @@ suite "Kosmo terminal search":
     check window.dispatchKeyDown(previous)
     check terminal.selectedSearchMatch() == 1
 
-  test "matching is case insensitive and retains terminal cell positions":
+  testNeeding HasTerminalSessionState,
+    "matching is case insensitive and retains terminal cell positions":
     let session = newTerminalViewSession(columns = 12, rows = 3)
     session.processOutput("alpha one\r\nbeta\r\nALPHA two")
     session.waitForCommands()
@@ -260,7 +266,8 @@ suite "Kosmo terminal search":
         anchor: initTerminalPosition(2, 0), extent: initTerminalPosition(2, 5)
       )
 
-  test "the search field navigates, wraps, reveals scrollback, and dismisses":
+  testNeeding HasTerminalSessionState,
+    "the search field navigates, wraps, reveals scrollback, and dismisses":
     let
       session = newTerminalViewSession(columns = 12, rows = 2)
       terminal = newKosmoTerminalView(session, frame = rect(0, 0, 640, 320))

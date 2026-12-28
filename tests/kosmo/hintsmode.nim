@@ -2,13 +2,13 @@
 import std/[monotimes, os, strutils, tempfiles, times, unittest]
 
 import sigils/threads
-import ../support/terminalhelpers
+import ../support/[mainthreadpolling, nimkitexports, terminalhelpers]
 import fixtures/ui
 import merenda/nimkit
 import kosmo
 import pkg/kosmo/hintsmode
-from merenda/nimkit/app/backgroundpresentation import backgroundPresentation
-from merenda/nimkit/mainthread import drainMainThreadWork
+when not UsesSharedNimKit:
+  from merenda/nimkit/app/backgroundpresentation import backgroundPresentation
 
 proc labelEvent(value: char, text = $value): KeyEvent =
   let key =
@@ -168,7 +168,8 @@ suite "Kosmo hint mode":
     check not kosmoHintsVisible(editorView)
     check pasteboard.plainText() == "gamma"
 
-  test "terminal word hints collect from the visible screen":
+  testNeeding HasTerminalSessionState,
+    "terminal word hints collect from the visible screen":
     let
       app = newApplication("Kosmo Terminal Hints")
       frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -193,7 +194,8 @@ suite "Kosmo hint mode":
     check pasteboard.plainText() == "beta"
     check frontend.window.firstResponder() == Responder(terminal)
 
-  test "terminal insert hints type the picked location into the terminal":
+  testNeeding HasTerminalSessionState,
+    "terminal insert hints type the picked location into the terminal":
     let
       root = createTempDir("kh-insert-", "")
       source = root / "insert.nim"
@@ -222,7 +224,8 @@ suite "Kosmo hint mode":
     # idle test session has no program, so the write attempt is recorded.
     check terminal.lastInputError() != ""
 
-  test "plain F6 falls through to the terminal without visible links":
+  testNeeding HasTerminalSessionState,
+    "plain F6 falls through to the terminal without visible links":
     let
       app = newApplication("Kosmo F6 Fallthrough")
       frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -267,8 +270,7 @@ suite "Kosmo hint mode":
     require not code.isNil
     let deadline = getMonoTime() + initDuration(seconds = 5)
     while getMonoTime() < deadline and code.frame().h <= 0:
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       panel.layoutSubtreeIfNeeded()
       discard panel.buildRenders()
       sleep(1)
@@ -500,8 +502,11 @@ suite "Kosmo hint mode":
 
   test "workspace advertises URL opening on every platform":
     let app = newApplication("Kosmo Hint Workspace")
-    # Background test builds never open links in the user's browser.
-    check app.workspace().supports(wfOpenUrls) != backgroundPresentation()
+    when UsesSharedNimKit:
+      check app.workspace().supports(wfOpenUrls)
+    else:
+      # Background test builds never open links in the user's browser.
+      check app.workspace().supports(wfOpenUrls) != backgroundPresentation()
 
   test "editor path hints survive Moe indentation guides":
     let

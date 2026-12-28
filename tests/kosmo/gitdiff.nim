@@ -6,6 +6,7 @@ import merenda/nimkit
 import kosmo
 import kosmo/services/filesystem/workspacefiles
 from merenda/nimkit/mainthread import drainMainThreadWork
+import ../support/mainthreadpolling
 
 proc git(root: string, args: varargs[string]) =
   var arguments = @["-c", "commit.gpgsign=false", "-C", root]
@@ -146,7 +147,7 @@ suite "Kosmo Git diff":
     let panel = newKosmoGitDiffPanel(parseGitDiff(""))
     defer:
       panel.close()
-    panel.appearance = initAppearance(initPunchTheme())
+    panel.appearance = initAppearance(initThemeByName("punch"))
     require panel.waitForDiff()
     for width in [1000.0'f32, 500.0'f32, 300.0'f32]:
       panel.frame = rect(0, 0, width, 600)
@@ -244,8 +245,7 @@ suite "Kosmo Git diff":
     let deadline = getMonoTime() + initDuration(seconds = 60)
     while panel.snapshot.files.len != 3 and getMonoTime() < deadline:
       discard panel.pollRepositoryRefresh()
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       sleep(5)
     check panel.snapshot.files.len == 3
     panel.autoRefreshSwitch.on = false
@@ -567,8 +567,7 @@ suite "Kosmo Git diff":
     var visibleCount: int
     let deadline = getMonoTime() + initDuration(seconds = 5)
     while getMonoTime() < deadline:
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       panel.layoutSubtreeIfNeeded()
       discard panel.buildRenders()
       visibleCount = panel.visibleLoadedDiffTextViewCount()
@@ -2078,7 +2077,7 @@ diff --git a/second.txt b/second.txt
       expectedStyle.syntaxTokenColors[stcString]
     check actualStyle.syntaxTokenColors[stcKeyword] ==
       expectedStyle.syntaxTokenColors[stcKeyword]
-    app.setAppearance(initAppearance(initMacOSDarkTheme()))
+    app.setAppearance(initAppearance(initThemeByName("macos-dark")))
     let darkStyle = frontend.editorPane.markdownControls.markdownPresentationStyle()
     check originalPanel.markdownView.markdownStyle().backgroundColor ==
       darkStyle.backgroundColor
@@ -2319,8 +2318,7 @@ suite "Kosmo editor repository diff":
           secondPanel.repositoryReadCount() > secondReads and
           firstPanel.snapshot.files.len == 2 and secondPanel.snapshot.files.len == 2:
         break
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       emit frontend.fileTree.workspaceFiles.workspacePulse()
       sleep(1)
     check firstPanel.repositoryReadCount() > firstReads

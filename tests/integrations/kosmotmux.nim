@@ -2,17 +2,17 @@
 when defined(posix):
   import std/[monotimes, os, sequtils, strutils, tempfiles, times, unittest]
   import sigils/threads
-  import merenda/foundation/[backrefs, mainthreadwork]
+  import merenda/foundation/backrefs
   import kosmo, pkg/kosmo/cliopen
   import merenda/nimkit
+  import ../support/[mainthreadpolling, nimkitexports, terminalhelpers]
   import merenda/services/backgroundprocesses
 
   template awaitCondition(condition: untyped) =
     block:
       let deadline = getMonoTime() + initDuration(seconds = 15)
       while not (condition) and getMonoTime() < deadline:
-        discard getCurrentSigilThread().pollAll(NonBlocking)
-        discard drainMainThreadWork()
+        pollMainThread()
         sleep(2)
       if not (condition):
         raise newException(IOError, "Timed out waiting for " & astToStr(condition))
@@ -103,7 +103,7 @@ when defined(posix):
           original = frontend.documentTabs.selectedItem().identifier
         proc text(): string =
           discard view.poll()
-          session.screen().plainText()
+          session.screenText()
 
         awaitCondition("READY" in text() and session.screenInfo().alternateScreen)
         let payload = "café \\ %window-add @99"
@@ -175,8 +175,9 @@ when defined(posix):
         require frontend.documentTabs.closeTab(original)
         check view.inputWriter.isNil
         check view.viewportResized.isNil
-        awaitCondition(session.pendingCommands() == 0)
-        check session.screenInfo().scrollbackCount == 0
+        when HasTerminalSessionState:
+          awaitCondition(session.pendingCommands() == 0)
+        awaitCondition(session.screenInfo().scrollbackCount == 0)
         check tmux(["has-session", "-t", "work"]).exitCode == 0
         awaitCondition(
           tmux(["list-clients", "-F", "#{client_name}"]).output.strip().len == 0
@@ -213,7 +214,7 @@ when defined(posix):
           count = frontend.documentTabs.len
         proc lines(): seq[string] =
           discard view.poll()
-          view.session().screen().plainText().splitLines()
+          view.session().screenText().splitLines()
 
         awaitCondition("before-detach" in lines())
         require tmux(["detach-client", "-s", "=work"]).exitCode == 0

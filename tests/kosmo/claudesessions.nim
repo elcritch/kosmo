@@ -5,7 +5,7 @@ import std/[json, monotimes, options, os, strutils, tempfiles, times, unittest]
 import sigils/[core, threads]
 import merenda/nimkit
 import kosmo
-import merenda/nimkit/mainthread
+import ../support/mainthreadpolling
 when defined(posix):
   from std/posix import mkfifo
 
@@ -159,8 +159,7 @@ proc waitFor(condition: proc(): bool): bool =
   while getMonoTime() < deadline:
     if condition():
       return true
-    discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    pollMainThread()
     sleep(5)
   condition()
 

@@ -8,6 +8,7 @@ import merenda/nimkit
 import kosmo
 import pkg/kosmo/viewersearch
 import fixtures/ui
+import ../support/nimkitexports
 import ../nimkit/fixtures/rendergeometry
 
 proc renderedFigText(node: Fig): string =
@@ -608,7 +609,8 @@ suite "Kosmo":
     check frontend.editorView.editor.tabs()[0].temporary
 
   when defined(posix):
-    test "File menu opens a terminal as a fully managed pane tab":
+    testNeeding HasTerminalSessionState,
+      "File menu opens a terminal as a fully managed pane tab":
       let
         frontend = newKosmoApplication(newApplication("Kosmo Terminal Tab Test"))
         fileMenu = frontend.application.mainMenu()[1].submenu()
