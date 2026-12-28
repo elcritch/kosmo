@@ -99,7 +99,7 @@ suite "Kosmo file tree interactions":
     panel.frame = rect(0, 0, 240, 320)
     content.addSubview(panel)
     window.setContentView(content)
-    window.setAppearance(initAppearance(initSeafoamDarkTheme()))
+    window.setAppearance(initAppearance(initThemeByName("seafoam-dark")))
     let appearance = window.effectiveAppearance()
     check panel.branchButton.hidden
     tree.applyGitStatus(
@@ -1429,7 +1429,7 @@ suite "Kosmo file browser item actions":
       removeDir(root)
     writeFile(path, "draft")
     app.addWindow(frontend.window)
-    app.setAppearance(initAppearance(initMacOSDarkTheme()))
+    app.setAppearance(initAppearance(initThemeByName("macos-dark")))
     frontend.interfaceStyle = KosmoInterfaceStyle(theme: "aqua")
     require frontend.window.hasAppearance
     let background = frontend.window.effectiveAppearance().resolveFill(

@@ -1,8 +1,8 @@
 import std/[monotimes, os, tempfiles, times, unittest]
 import sigils/threads
-import merenda/foundation/mainthreadwork
 import merenda/nimkit
 import kosmo
+import ../support/mainthreadpolling
 import fixtures/ui
 
 const Images = currentSourcePath().parentDir.parentDir.parentDir / "data"
@@ -10,8 +10,7 @@ const Images = currentSourcePath().parentDir.parentDir.parentDir / "data"
 proc waitForImage(view: KosmoImageView): bool =
   let deadline = getMonoTime() + initDuration(seconds = 60)
   while view.loading and getMonoTime() < deadline:
-    discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    pollMainThread()
     if view.loading:
       sleep(2)
   view.layoutSubtreeIfNeeded()

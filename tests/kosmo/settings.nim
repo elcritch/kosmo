@@ -278,7 +278,9 @@ suite "Kosmo settings":
     frontend.contentView.layoutSubtreeIfNeeded()
     let section = percentage.superview()
     require section of Box
-    for theme in [initAquaTheme(), initMacOSDarkTheme(), initPunchTheme()]:
+    for theme in [
+      initAquaTheme(), initThemeByName("macos-dark"), initThemeByName("punch")
+    ]:
       frontend.window.setAppearance(initAppearance(theme))
       let style = section.effectiveAppearance().resolveBoxStyle(
           controlStyle(srBox, id = section.styleId)

@@ -413,7 +413,7 @@ suite "Agent sessions":
     defer:
       panel.close()
     panel.frame = rect(0, 0, 900, 600)
-    for theme in [initPeachyTheme(), initAquaTheme(), initPeachyTheme()]:
+    for theme in [initThemeByName("peachy"), initAquaTheme(), initThemeByName("peachy")]:
       panel.appearance = initAppearance(theme)
       panel.layoutSubtreeIfNeeded()
       var expected = preview
@@ -421,7 +421,7 @@ suite "Agent sessions":
       let chat = panel.markdownView.markdownStyle()
       check chat.backgroundColor == expected.backgroundColor
       check chat.textColor == expected.textColor
-      if theme.generation() == initPeachyTheme().generation():
+      if theme.generation() == initThemeByName("peachy").generation():
         check chat.backgroundColor == color(0x33 / 255, 0x36 / 255, 0x45 / 255, 1)
         check chat.linkColor == theme.colorToken("reader.link.color", color(0, 0, 0, 0))
         check chat.codeColor == theme.colorToken("reader.code.color", color(0, 0, 0, 0))
@@ -444,7 +444,7 @@ suite "Agent sessions":
     require panel.waitForAgentSessions()
     panel.frame = rect(0, 0, 820, 560)
     let input = panel.composer.textView()
-    for theme in [initDarkBSDTheme(), initAquaTheme()]:
+    for theme in [initThemeByName("darkbsd"), initAquaTheme()]:
       panel.appearance = initAppearance(theme)
       panel.layoutSubtreeIfNeeded()
       let field =

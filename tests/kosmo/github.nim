@@ -86,11 +86,11 @@ suite "Kosmo GitHub Markdown viewer":
     for index, layer in panel.refreshButton.icon.layers:
       let diffLayer = diff.refreshButton.icon.layers[index]
       require layer.kind == diffLayer.kind
-      if layer.kind in {slkMtsdfFill, slkMtsdfStroke}:
+      if $layer.kind in ["slkMtsdfFill", "slkMtsdfStroke"]:
         check layer.image == diffLayer.image
     check panel.refreshButton.icon.len > 0
     check panel.refreshButton.accessibilityLabel() == "Refresh GitHub"
-    for theme in [initAquaTheme(), initPunchTheme()]:
+    for theme in [initAquaTheme(), initThemeByName("punch")]:
       panel.appearance = initAppearance(theme)
       for width in [1000.0'f32, 600.0'f32, 300.0'f32]:
         panel.frame = rect(0, 0, width, 500)

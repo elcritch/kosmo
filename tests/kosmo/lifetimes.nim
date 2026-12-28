@@ -5,7 +5,7 @@ from moepkg/types/editor_types import Editor
 import sigils/threads
 import merenda/foundation/backrefs
 import kosmo/services/filesystem/workspacefiles
-import merenda/nimkit/mainthread
+import ../support/mainthreadpolling
 import merenda/nimkit
 import kosmo
 
@@ -93,8 +93,7 @@ suite "Kosmo view lifetimes":
     closeReaders()
     let deadline = getMonoTime() + initDuration(seconds = 60)
     while (not diffRef.isNil or not githubRef.isNil) and getMonoTime() < deadline:
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       sleep(1)
     check diffRef.isNil
     check githubRef.isNil
@@ -161,8 +160,7 @@ suite "Kosmo view lifetimes":
         getMonoTime() < deadline:
       discard first.pollMarkdownParsing()
       first.layoutSubtreeIfNeeded()
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard drainMainThreadWork()
+      pollMainThread()
       sleep(1)
     check not frontend.isMarkdownPreviewWorkPending()
     check closedPreview.isNil

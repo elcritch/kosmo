@@ -6,17 +6,16 @@ import
 when defined(posix):
   from std/posix import kill, Pid, errno, ESRCH
 import sigils/threads
-import merenda/foundation/mainthreadwork
 import merenda/nimkit
 import kosmo
 import kosmo/services/git/processes
+import ../support/mainthreadpolling
 
 proc waitForReply(panel: KosmoAgentPanel, text = "First paragraph"): bool =
   let deadline = getMonoTime() + initDuration(seconds = 60)
   while getMonoTime() < deadline:
     panel.pollTranscripts()
-    discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    pollMainThread()
     if not panel.sending:
       return
     if text in panel.markdownView.markdown():
@@ -29,8 +28,7 @@ proc waitUntil(panel: KosmoAgentPanel, condition: proc(): bool): bool =
     if condition():
       return true
     panel.pollTranscripts()
-    discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    pollMainThread()
     sleep(5)
   condition()
 
@@ -944,8 +942,7 @@ suite "Kosmo live chat":
         let returned = getMonoTime() + initDuration(seconds = 60)
         while panel.session.id != liveId and getMonoTime() < returned:
           discard panel.pollTranscripts()
-          discard getCurrentSigilThread().pollAll(NonBlocking)
-          discard drainMainThreadWork()
+          pollMainThread()
           sleep(1)
         require panel.session.id == liveId
         require panel.waitForReply()
@@ -1121,8 +1118,7 @@ suite "Kosmo live chat":
       # Live polling must continue even without the workspace's 100 ms pulse.
       let deadline = getMonoTime() + initDuration(seconds = 10)
       while panel.sending and getMonoTime() < deadline:
-        discard getCurrentSigilThread().pollAll(NonBlocking)
-        discard drainMainThreadWork()
+        pollMainThread()
         sleep(5)
       require not panel.sending
       require panel.waitForAgentSessions()
@@ -1438,8 +1434,7 @@ suite "Kosmo live chat":
         panel.close()
         let deadline = getMonoTime() + initDuration(seconds = 60)
         while getMonoTime() < deadline and kill(pid, 0) == 0:
-          discard getCurrentSigilThread().pollAll(NonBlocking)
-          discard drainMainThreadWork()
+          pollMainThread()
           sleep(5)
         check kill(pid, 0) == -1 and errno == ESRCH
 

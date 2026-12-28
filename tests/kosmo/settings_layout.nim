@@ -282,8 +282,9 @@ suite "Kosmo settings layout":
     check themes.tableHeaderColumnRect(preview).maxX <= themes.bounds().size.width
 
   test "Appearance action buttons keep their natural size when resized":
-    let settings =
-      newKosmoSettingsWindow(interfaceAppearance = initAppearance(initDarkBSDTheme()))
+    let settings = newKosmoSettingsWindow(
+      interfaceAppearance = initAppearance(initThemeByName("darkbsd"))
+    )
     let window = settings.window()
     defer:
       settings.close()

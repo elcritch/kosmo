@@ -1002,7 +1002,7 @@ suite "Kosmo configuration":
 
     var
       appearance = app.effectiveAppearance()
-      builder = initThemeBuilder(initMacOSDarkTheme())
+      builder = initThemeBuilder(initThemeByName("macos-dark"))
     let inheritedSize = appearance.resolveLength(textStyle, StyleFontSize, 14.0'f32) + 4
     builder[srTextView, StyleFontSize] = inheritedSize
     appearance.theme = builder.finish()
@@ -1097,9 +1097,9 @@ suite "Kosmo configuration":
     ) != 21.0'f32
 
     var punch = app.effectiveAppearance()
-    punch.theme = initPunchTheme()
+    punch.theme = initThemeByName("punch")
     app.setAppearance(punch)
-    let punchBackground = initPunchTheme().resolveFill(
+    let punchBackground = initThemeByName("punch").resolveFill(
         controlStyle(srView), fill(color(0, 0, 0, 0)), StyleBackgroundFill
       )
     check frontend.window.effectiveAppearance().theme.resolveFill(

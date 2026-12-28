@@ -7,6 +7,7 @@ import sigils/threads
 import merenda/nimkit
 import kosmo
 import fixtures/ui
+import ../support/nimkitexports
 from ../nimkit/fixtures/rendergeometry import resolvedNodes
 
 const
@@ -196,7 +197,7 @@ suite "Kosmo":
     let findButton = bar.buttonWithLabel("Find")
     require not findButton.isNil
 
-    for theme in [initAquaTheme(), initDarkBSDTheme()]:
+    for theme in [initAquaTheme(), initThemeByName("darkbsd")]:
       frontend.window.setAppearance(initAppearance(theme))
       for width in [760.0'f32, 480.0'f32]:
         frontend.contentView.frame = rect(0, 0, width, 520)
@@ -426,7 +427,7 @@ suite "Kosmo":
         0.01'f32
 
     let lightBackground = frontend.editorPane.markdownView.markdownStyle.backgroundColor
-    frontend.window.setAppearance(initAppearance(initDarkBSDTheme()))
+    frontend.window.setAppearance(initAppearance(initThemeByName("darkbsd")))
     check controls.markdownColorMode == kmcmDark
     check controls.colorModeButton.title == "Light"
     check frontend.editorPane.markdownView.markdownStyle.backgroundColor !=
@@ -692,7 +693,8 @@ suite "Kosmo":
     check fileUrlOpened
     check frontend.editorView.editor.bufferCursor() == KosmoBufferCursor(line: 1)
 
-  test "closing the last Markdown tab releases its rendered images":
+  testNeeding HasImageCache,
+    "closing the last Markdown tab releases its rendered images":
     let
       root = createTempDir("merenda-kosmo-markdown-close-", "")
       markdownPath = root / "README.md"

@@ -1,19 +1,19 @@
 ## Kosmo behaviors that need live shells or child-process teardown.
 import std/[monotimes, os, strutils, tempfiles, times, unittest]
 
-import ../support/terminalhelpers
+import ../support/[nimkitexports, terminalhelpers]
 import sigils/threads
 import merenda/nimkit
 import kosmo, pkg/kosmo/cli
 
 proc pollUntilText(
-    session: TerminalViewSession, expected: string, timeout = initDuration(seconds = 10)
+    view: TerminalView, expected: string, timeout = initDuration(seconds = 10)
 ): bool =
   let deadline = getMonoTime() + timeout
   while getMonoTime() < deadline:
     discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard session.poll()
-    if expected in session.screen().plainText().splitWhitespace().join(" "):
+    discard view.poll()
+    if expected in view.session().screenText().splitWhitespace().join(" "):
       return true
     sleep(5)
 
@@ -28,7 +28,8 @@ proc terminalCellPoint(view: TerminalView, row, column: int): Point =
 
 suite "Kosmo live terminal clipboard":
   when defined(posix):
-    test "Edit menu and key shortcuts target the focused Kosmo terminal":
+    testNeeding HasTerminalSessionState,
+      "Edit menu and key shortcuts target the focused Kosmo terminal":
       let
         app = newApplication("Kosmo Terminal Clipboard Test")
         frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -65,7 +66,7 @@ suite "Kosmo live terminal clipboard":
       )
       frontend.contentView.layoutSubtreeIfNeeded()
       require frontend.window.firstResponder() == Responder(terminal)
-      require session.pollUntilText("ready")
+      require terminal.pollUntilText("ready")
       discard terminal.poll()
 
       let
@@ -109,11 +110,12 @@ suite "Kosmo live terminal clipboard":
       check frontend.window.dispatchKeyDown(
         KeyEvent(key: keyC, keyCode: keyC.ord, modifiers: {kmControl})
       )
-      require session.pollUntilText("70 61 73 74 65 70 61 73 74 65 03")
+      require terminal.pollUntilText("70 61 73 74 65 70 61 73 74 65 03")
       check "70 61 73 74 65 70 61 73 74 65 03" in
-        session.screen().plainText().splitWhitespace().join(" ")
+        session.screenText().splitWhitespace().join(" ")
 
-    test "new terminals inherit the current terminal directory and follow it":
+    testNeeding HasTerminalSessionState,
+      "new terminals inherit the current terminal directory and follow it":
       let
         root = createTempDir("merenda-kosmo-terminal-cwd-", "")
         nested = root / "nested"
@@ -152,11 +154,12 @@ suite "Kosmo live terminal clipboard":
         "if [ \"$PWD\" = " & quoteShell(expectedDirectory) &
         " ]; then printf KOSMO_CWD_MATCH; else printf KOSMO_CWD_MISMATCH; fi\n"
       require secondTerminal.sendInput(checkDirectoryCommand)
-      check secondTerminal.session().pollUntilText("KOSMO_CWD_MATCH")
+      check secondTerminal.pollUntilText("KOSMO_CWD_MATCH")
 
 suite "Kosmo terminal focus input":
   when defined(posix):
-    test "numbered panel switches restore focus reporting and shell input":
+    testNeeding HasTerminalSessionState,
+      "numbered panel switches restore focus reporting and shell input":
       let
         app = newApplication("Kosmo Live Terminal Focus Test")
         frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -179,7 +182,7 @@ suite "Kosmo terminal focus input":
       require frontend.openDocument(
         newKosmoPaneDocument("kosmo.test.focus-terminal", "Terminal", terminal)
       )
-      require session.pollUntilText("ready")
+      require terminal.pollUntilText("ready")
       session.processOutput("\x1b[?1004h")
       session.waitForCommands()
 
@@ -200,11 +203,12 @@ suite "Kosmo terminal focus input":
         KeyEvent(key: keyW, keyCode: keyW.ord, modifiers: {kmControl})
       )
       # Focus-out, focus-in, x, and quoted Control-W arrive exactly once.
-      check session.pollUntilText("1b 5b 4f 1b 5b 49 78 17")
+      check terminal.pollUntilText("1b 5b 4f 1b 5b 49 78 17")
 
 suite "Kosmo terminal split lifecycle":
   when defined(posix):
-    test "terminal shortcut opens a tab that can create an independent split pane":
+    testNeeding HasTerminalSessionState,
+      "terminal shortcut opens a tab that can create an independent split pane":
       let frontend = newKosmoApplication(newApplication("Kosmo Terminal Split Test"))
       defer:
         frontend.close()

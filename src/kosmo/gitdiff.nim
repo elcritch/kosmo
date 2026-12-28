@@ -3253,7 +3253,8 @@ proc waitForDiff*(panel: KosmoGitDiffPanel, timeoutMilliseconds = 10000): bool =
   while getMonoTime() < deadline:
     discard panel.pollRepositoryRefresh()
     discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    # A shared NimKit has its own scheduler, which this polls before queued work.
+    discard panel.markdownView.pollMarkdownParsing()
     var pending =
       panel.loading or panel.refreshPending or panel.relayoutPending or
       panel.viewportUpdatePending or panel.markdownView.isMarkdownParsing() or

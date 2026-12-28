@@ -45,7 +45,7 @@ suite "Kosmo adaptive merenda theme":
     check app.merendaSettingsThemeIdentifier == "macos-adaptive"
     check windowBackground(app).closeTo(mocha.palette.background.toColor())
     check not windowBackground(app).closeTo(
-      initMacOSDarkTheme()
+      initThemeByName("macos-dark")
         .resolveFill(controlStyle(srView), fill(color(0, 0, 0, 0)), StyleBackgroundFill)
         .centerColor()
     )

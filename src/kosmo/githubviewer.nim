@@ -7,8 +7,7 @@ import merenda/foundation/backrefs
 import merenda/foundation/urls
 import merenda/nimkit/core as nimkitCore
 import
-  merenda/nimkit/
-    [accessibility, app, controls, mainthread, responder, text, view, viewgeometry]
+  merenda/nimkit/[accessibility, app, controls, responder, text, view, viewgeometry]
 import ./dialogs
 import ./readerpresentation
 import ./themetargets
@@ -406,7 +405,8 @@ proc waitForGitHub*(panel: KosmoGitHubPanel, timeoutMilliseconds = 60_000): bool
   while getMonoTime() < deadline:
     discard panel.pollRepositoryRefresh()
     discard getCurrentSigilThread().pollAll(NonBlocking)
-    discard drainMainThreadWork()
+    # A shared NimKit has its own scheduler, which this polls before queued work.
+    discard panel.markdownView.pollMarkdownParsing()
     if not panel.loading and not panel.merging and not panel.refreshPending and
         not panel.markdownView.isMarkdownParsing() and
         not panel.markdownView.isMarkdownRendering() and

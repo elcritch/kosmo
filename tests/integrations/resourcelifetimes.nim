@@ -2,6 +2,7 @@
 import std/[atomics, monotimes, os, strutils, tempfiles, times, unittest]
 import sigils/[core, threadProxies, threads]
 import sigils/smartptrs
+import ../support/terminalhelpers
 import merenda/nimkit
 import merenda/nimkit/app/diagnostics
 import merenda/foundation/backgroundworkers
@@ -92,14 +93,15 @@ proc exerciseWorkspace(app: Application, root: string) =
         workingDirectory = root,
       )
     )
-    let session = KosmoTerminalView(frontend.editorPane.contentView).session()
+    let
+      terminal = KosmoTerminalView(frontend.editorPane.contentView)
+      session = terminal.session()
     let deadline = getMonoTime() + initDuration(seconds = 5)
-    while "terminal-ready" notin session.screen().plainText() and
-        getMonoTime() < deadline:
-      discard session.poll()
+    while "terminal-ready" notin session.screenText() and getMonoTime() < deadline:
+      discard terminal.poll()
       discard getCurrentSigilThread().pollAll(NonBlocking)
       sleep(1)
-    doAssert "terminal-ready" in session.screen().plainText()
+    doAssert "terminal-ready" in session.screenText()
   when defined(macosx) or defined(linux):
     doAssert processResourceUsage().childProcesses >= 5
   for _ in 0 ..< 8:
