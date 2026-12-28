@@ -776,6 +776,8 @@ proc newKosmoEditor*(
   ## Create an editor with Moe's default configuration and optional initial text.
   startMoeMessageForwarding()
   var config = newEditorConfig()
+  # Moe leaves an unchosen theme unnamed. Name it so settings can select it.
+  config.theme = defaultTheme()
   config.standard.mouse = true
   config.standard.mouseScrollMovesCursor = false
   config.standard.statusLine = false
@@ -2256,7 +2258,7 @@ proc takeHostCommandRequest*(editor: KosmoEditor): Option[KosmoHostCommand] =
     if result.get.kind in
         {KosmoHostCommandKind.SplitBelow, KosmoHostCommandKind.SplitRight} and
         editor.editor.currentMode() == moeModes.EditorMode.Filer:
-      discard editor.editor.leaveViewerModeForJump(moeModes.EditorMode.Filer)
+      discard editor.editor.leaveViewerModeForJump(mskFiler)
 
 proc hasWindowKeyMapping*(editor: KosmoEditor, continuation = ""): bool =
   ## Whether a runtime mapping owns Ctrl-W alone or the supplied continuation.
@@ -2296,7 +2298,7 @@ proc focusConfigViewer*(editor: KosmoEditor): bool =
   if editor.configViewerFocused():
     return true
   if editor.configViewerState.isNil:
-    return editor.editor.focusExistingViewerWindow(moeModes.EditorMode.Config)
+    return editor.editor.focusExistingViewerWindow(mskConfig)
   let buffer = newTextBuffer("")
   buffer.readOnly = true
   let outcome = editor.editor.enterViewerMode(

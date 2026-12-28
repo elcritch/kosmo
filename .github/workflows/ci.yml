@@ -8,6 +8,13 @@ on:
     branches: [main]
 
 # Only runs for the same PR share a group. Keep main and manual runs independent.
+#
+# Jobs on the same platform share one dependency cache and keep separate compiler
+# caches. Only main saves them, so every pull request starts from the latest main
+# build and cannot push main's caches out of GitHub's 10 GB limit. A changed
+# kosmo.nimble or atlas.config makes main build from scratch, which drops stale
+# files from its caches. Pull requests that change them still start from main's
+# latest compiler cache. The release workflow restores the dependency caches.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -19,10 +26,26 @@ jobs:
     steps: &test_steps
       - uses: actions/checkout@v5
 
-      - uses: actions/cache@v4
+      - name: Restore dependencies
+        id: deps
+        uses: actions/cache/restore@v4
         with:
-          path: deps
-          key: ${{ runner.os }}-${{ runner.arch }}-atlas-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-tests-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
+          restore-keys: |
+            nimcache-tests-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-
+            ${{ github.ref != 'refs/heads/main' && format('nimcache-tests-{0}-{1}-nim2.4.4-', runner.os, runner.arch) || '' }}
+
+      - name: Prepare compiler cache
+        run: bash .github/scripts/prepare-nimcache.sh
 
       - name: Install Atlas and Nim
         run: |
@@ -35,7 +58,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang xvfb xauth tmux libx11-xcb-dev libxcb1-dev libxcursor-dev \
+            clang xvfb xauth tmux libssl-dev libx11-xcb-dev libxcb1-dev libxcursor-dev \
             libxkbcommon-dev libxrender-dev libgl1-mesa-dev libgles2-mesa-dev \
             libegl1-mesa-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri \
             libglx-mesa0 libegl-mesa0 libgles2
@@ -64,6 +87,15 @@ jobs:
 
       - name: Install Atlas dependencies
         run: atlas install -tuk
+
+      - name: Save dependencies
+        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Check test imports
         run: nim e --skipParentCfg:on --skipProjCfg:on .github/scripts/check_test_imports.nims
@@ -95,6 +127,13 @@ jobs:
           else
             atlas-run tests integrations
           fi
+
+      - name: Save compiler cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-tests-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
 
       - name: Collect macOS test crash reports
         if: failure() && runner.os == 'macOS'
@@ -151,3 +190,106 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps: *test_steps
+
+  windows-build:
+    name: Build Windows ${{ matrix.program }} (Linux, Wine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [tkosmo, tintegrations]
+    env:
+      NIM_VERSION: 2.4.4
+      WINEARCH: win64
+      WINEDEBUG: -all
+      WINEDLLOVERRIDES: mscoree,mshtml=
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Wine and the Windows toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wine wine64 xvfb xauth unzip
+          bash .github/scripts/setup-windows-release.sh
+
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
+          restore-keys: |
+            nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-
+            ${{ github.ref != 'refs/heads/main' && format('nimcache-wine-{0}-nim2.4.4-', matrix.program) || '' }}
+
+      - name: Prepare compiler cache
+        run: bash .github/scripts/prepare-nimcache.sh
+
+      # Atlas resolves dependencies on Linux. The Windows compiler builds them.
+      - name: Install Atlas and Nim
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          bash .github/scripts/install-atlas.sh
+          "$HOME/.local/bin/atlas" env "$NIM_VERSION" --binary --github-path
+
+      - name: Install Atlas dependencies
+        run: atlas install -tuk
+
+      - name: Compile
+        run: bash .github/scripts/build-windows-tests.sh ${{ matrix.program }}
+
+      - name: Save compiler cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: deps/.nimcache
+          key: nimcache-wine-${{ matrix.program }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}-${{ github.sha }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.program }}
+          path: build/windows-tests/${{ matrix.program }}.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-tests:
+    name: Run Windows ${{ matrix.program }}
+    needs: windows-build
+    # Run the program that did build, even when the other one failed.
+    if: ${{ !cancelled() }}
+    runs-on: windows-2022
+    # Report failures without failing CI until the remaining suites pass on Windows.
+    continue-on-error: true
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [tkosmo, tintegrations]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-${{ matrix.program }}
+          path: build/windows-tests
+
+      - name: Set up software OpenGL (Mesa)
+        uses: ssciwr/setup-mesa-dist-win@v3.0.0
+        with:
+          version: '26.0.3'
+          build-type: 'release-mingw'
+          deployment-choice: '1'
+
+      - name: Run tests
+        shell: pwsh
+        env:
+          FIGDRAW_FORCE_OPENGL: '1'
+        run: ./.github/scripts/run-windows-tests.ps1 ${{ matrix.program }}

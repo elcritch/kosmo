@@ -224,7 +224,8 @@ suite "Claude Code transcripts":
     let recorded = parsed.settings
     check recorded == TurnSettings(model: "claude-sonnet-9", effort: "low")
     check parsed.prompts[0].outputTokens == 25
-    check (apClaude, "a b").AgentKey.resumeCommand() == "claude --resume 'a b'"
+    check (apClaude, "a b").AgentKey.resumeCommand() ==
+      "claude --resume " & quoteShell("a b")
     check (apCodex, "").AgentKey.resumeCommand() == ""
 
     # The shape of Claude Code's `initialize` control response.

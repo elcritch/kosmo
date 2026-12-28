@@ -12,9 +12,16 @@ fi
 
 case ${1:?expected nimkit or kosmo} in
   nimkit)
-    # Kosmo links the prebuilt library from the Merenda release Atlas resolved.
     mkdir -p build/release dist
-    bash .github/scripts/fetch-nimkit.sh
+    if [[ ${KOSMO_WINDOWS_BUILD:-} == true ]]; then
+      # Merenda 0.40.2's prebuilt DLL comes from Nim's incremental backend, which
+      # loads vulkan-1.dll at startup. Kosmo then exits on PCs without Vulkan
+      # instead of using OpenGL, so build the DLL with the C backend.
+      "${compiler[@]}" -d:merenda.nimkitBackend=c buildDynlib
+    else
+      # Kosmo links the prebuilt library from the Merenda release Atlas resolved.
+      bash .github/scripts/fetch-nimkit.sh
+    fi
     ;;
   kosmo)
     "${compiler[@]}" c -r --skipParentCfg --hints:off \

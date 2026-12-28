@@ -6,9 +6,10 @@ import kosmo
 
 proc hookConfiguration(directory, label: string, waits = false): string =
   result = directory / (label & ".toml")
+  # Moe splits commands by POSIX quoting rules on every platform.
   let childCommand =
-    quoteShell(getAppFilename()) & " --moe-hook-fixture " & quoteShell(label) & " " &
-    quoteShell(directory / (label & ".ready")) & (if waits: " wait" else: "")
+    quoteShellPosix(getAppFilename()) & " --moe-hook-fixture " & quoteShellPosix(label) &
+    " " & quoteShellPosix(directory / (label & ".ready")) & (if waits: " wait" else: "")
   writeFile(
     result,
     "[[Hook.entries]]\nevent = 'BufWritePost'\ncommand = " & $(%childCommand) &

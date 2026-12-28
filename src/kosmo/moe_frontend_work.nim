@@ -288,7 +288,7 @@ proc restoreRecoveryCopy*(editor: KosmoEditor, copyPath: string): FileOpenResult
     if entered.isErr:
       return FileOpenResult(message: entered.error)
     defer:
-      engine.leaveViewerMode(EditorMode.RecoveryManager)
+      engine.leaveViewerMode(moeTypes.ModeStateKind.mskRecoveryManager)
       engine.enforceModePolicy()
     discard engine.processRecoveryResult(
       moeHandlerResult.HandlerResult(

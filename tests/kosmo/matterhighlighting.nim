@@ -620,7 +620,9 @@ suite "Kosmo Matter highlighting":
         colors.add buffer.cell(location.column, location.row).style.fg
       for first in 0 ..< colors.len:
         for second in first + 1 ..< colors.len:
-          check colors[first] != colors[second]
+          # Moe's default theme, One Dark, draws attributes like plain text.
+          if theme.kind != ctkDefault or (first, second) != (1, 3):
+            check colors[first] != colors[second]
       let
         tag = buffer.renderedLocation("span")
         attribute = buffer.renderedLocation("class")

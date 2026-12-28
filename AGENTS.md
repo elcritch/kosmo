@@ -11,7 +11,7 @@
 - Run multiple or all tests with `atlas-run tests [test-selections]`. Omit selections to run the full suite, or pass one or more test selectors to run focused tests. Selectors match as `foo` -> `tests/tfoo*.nim`, `foo.nim` -> `tests/tfoo.nim`, and `examples/foo*.nim` -> `examples/foo*.nim`. Do not adjust the `--jobs` count or the `--nimcache`.
 - Import editor tests in `tests/tkosmo.nim` and process or native integration tests in `tests/tintegrations.nim`.
 - Use the [Merenda dev-control MCP server](deps/merenda/docs/dev-control.md#mcp-server) for native app inspection, renderer screenshots, input automation, and CSS reloads. Read Merenda's dev-control guide before capturing live screenshots.
-  - Build Kosmo with `-d:merenda.devControl` and launch it with `MERENDA_DEV_CONTROL=1 MERENDA_BACKGROUND=1`. On macOS, Merenda 0.40.0 keeps windows hidden and leaves focus with the current app. Merenda 0.39.1 ignores the background setting.
+  - Build Kosmo with `-d:merenda.devControl` and launch it with `MERENDA_DEV_CONTROL=1 MERENDA_BACKGROUND=1`. On macOS, this keeps windows hidden and leaves focus with the current app.
   - Use `merenda_apps` to find the running app, then `merenda_windows` with its PID to identify the target window.
 - Execute a single test locally using Nim:
   - `nim c -r tests/tkosmo.nim`
@@ -26,6 +26,7 @@
 ## Testing Guidelines
 - Use `unittest` with descriptive `suite` and `test` names.
 - Add tests under `tests/`, mirroring module names where practical.
+- CI builds the Windows test runners on Linux under Wine with `.github/scripts/build-windows-tests.sh`, then runs them on Windows with `.github/scripts/run-windows-tests.ps1`.
 - Import `support/backgroundwindows` first in both test runners to request background presentation for native windows. Set `MERENDA_BACKGROUND=0` to interact with test windows.
 - Keep tests deterministic and avoid network access unless the test explicitly targets networking.
 

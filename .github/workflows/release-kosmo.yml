@@ -9,7 +9,7 @@ on:
       version:
         description: Version embedded in manual-build binaries
         required: false
-        default: 1.2.1
+        default: 1.2.2
         type: string
       macos_runner:
         description: macOS runner for both Mac archives
@@ -49,7 +49,7 @@ permissions:
 
 env:
   NIM_VERSION: 2.4.4
-  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.2.1' }}
+  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.2.2' }}
 
 # Supersede earlier pull request runs while letting release builds finish.
 concurrency:
@@ -81,6 +81,7 @@ jobs:
             libegl1-mesa-dev \
             libgl1-mesa-dev \
             libgles2-mesa-dev \
+            libssl-dev \
             pkg-config \
             libwayland-dev \
             libwayland-egl-backend-dev \
@@ -91,11 +92,15 @@ jobs:
             libxkbcommon-dev \
             libxrender-dev
 
-      - name: Cache packages
-        uses: actions/cache@v4
+      # CI on main saves this cache for amd64. Release programs always compile from
+      # scratch.
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
         with:
-          path: deps/
-          key: kosmo-release-${{ runner.os }}-${{ runner.arch }}-linux-${{ matrix.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install latest Atlas
         run: |
@@ -169,6 +174,7 @@ jobs:
               libglvnd \
               mesa-libs \
               nim \
+              openssl \
               pkgconf \
               vulkan-headers \
               vulkan-loader \
@@ -177,13 +183,17 @@ jobs:
           run: |
             set -eu
             export PATH="/usr/local/nim/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
-            mkdir -p "$HOME/.local/bin"
-            bash .github/scripts/install-atlas.sh
+            mkdir -p "$HOME/.local/bin" deps
             export PKG_CONFIG_PATH="/usr/local/libdata/pkgconfig:/usr/local/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+            # The synced checkout and dependencies belong to the runner user.
+            git config --global --add safe.directory '*'
+            # FreeBSD's packaged Nim omits compiler sources that Atlas needs.
+            bash .github/scripts/setup-freebsd-nim.sh
+            export PATH="$PWD/deps/nim-$NIM_VERSION/bin:$PATH"
+            bash .github/scripts/install-atlas.sh
             atlas -v
             nim -v
             atlas install -tuk
-            bash .github/scripts/setup-freebsd-nim.sh
 
       - name: Fetch prebuilt NimKit
         shell: freebsd {0}
@@ -219,11 +229,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Cache packages
-        uses: actions/cache@v4
+      # CI on main saves this cache. Release programs always compile from scratch.
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
         with:
-          path: deps/
-          key: kosmo-release-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install latest Atlas
         run: |
@@ -418,11 +431,14 @@ jobs:
       - name: Install Windows Nim and MinGW-w64
         run: bash .github/scripts/setup-windows-release.sh
 
-      - name: Cache packages
-        uses: actions/cache@v4
+      # CI on main saves this cache. Release programs always compile from scratch.
+      - name: Restore dependencies
+        uses: actions/cache/restore@v4
         with:
-          path: deps/
-          key: kosmo-release-windows-amd64-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
+          path: |
+            deps/*
+            !deps/.nimcache
+          key: deps-${{ runner.os }}-${{ runner.arch }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
       - name: Install Atlas and host Nim for dependency setup
         run: |
@@ -435,7 +451,7 @@ jobs:
       - name: Install dependencies
         run: atlas install -tuk
 
-      - name: Fetch prebuilt NimKit
+      - name: Build NimKit
         run: bash .github/scripts/build-release-apps.sh nimkit
 
       - name: Build Kosmo
@@ -516,7 +532,10 @@ jobs:
           $name = 'kosmo-windows-amd64'
           Expand-Archive -LiteralPath "archives/$name.zip" -DestinationPath $name
           $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
-          $process = Start-Process -FilePath "$PWD/$name/kosmo.exe" -PassThru
+          $process = Start-Process -FilePath "$PWD/$name/kosmo.exe" -PassThru `
+            -RedirectStandardOutput kosmo.out -RedirectStandardError kosmo.err
+          # Keep the handle open so ExitCode is available after the process exits.
+          $null = $process.Handle
           try {
             if (-not $process.WaitForInputIdle(30000)) {
               throw "$name Kosmo did not become ready within 30 seconds."
@@ -530,6 +549,7 @@ jobs:
               Stop-Process -Id $process.Id -Force
               $process.WaitForExit()
             }
+            Get-Content kosmo.out, kosmo.err
           }
 
   publish-release-assets:

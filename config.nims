@@ -34,7 +34,9 @@ elif defined(windows) and defined(vcc):
   switch("lineTrace", "on")
 else:
   switch("define", "nimStackTraceOverride")
-  switch("import", "libbacktrace")
+  # Merenda's config, which Nim also reads for the NimKit build, adds this import.
+  when not defined(merendaBuildingNimkit):
+    switch("import", "libbacktrace")
 
 when defined(windows) and defined(gcc):
   # The C linker needs libstdc++ for libbacktrace's demangler. Select the

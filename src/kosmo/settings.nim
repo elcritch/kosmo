@@ -291,8 +291,8 @@ func themeAppearance(theme: KosmoMoeThemeSetting): string =
 func builtInTextTheme(appearance: nimkit.SettingsTheme): string =
   # Match the names in the merged catalog so user-installed palettes work too.
   case appearance
-  of stAqua, stMacOS: "GitHub Light"
-  of stDarkBSD, stMacOSDark: "GitHub Dark"
+  of stAqua, stMacOS, stWindows11, stGtk4: "GitHub Light"
+  of stDarkBSD, stMacOSDark, stWindows11Dark, stGtk4Dark: "GitHub Dark"
   of stMacOSAdaptive: "Catppuccin Mocha"
   of stPeachy: "Rose Pine"
   of stSynthwave83: "Nightfox"

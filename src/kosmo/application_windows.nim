@@ -2376,7 +2376,7 @@ protocol KosmoWindowLifecycleDelegate of nimkit.WindowDelegateProtocol:
     if not lifecycle.frontend.isNil:
       lifecycle.frontend{}.close()
 
-func persistedFontName(appearance: nimkit.Appearance, role: nimkit.FontRole): string =
+proc persistedFontName(appearance: nimkit.Appearance, role: nimkit.FontRole): string =
   appearance.fontName(role)
 
 proc saveMerendaSettings(

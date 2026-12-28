@@ -569,7 +569,10 @@ suite "Kosmo":
       removeDir(docs)
       removeDir(root)
 
-    let frontend = newKosmoApplication(newApplication("Kosmo Markdown Links Test"))
+    let
+      app = newApplication("Kosmo Markdown Links Test")
+      browser = app.recordOpenedUrls()
+      frontend = newKosmoApplication(app)
     defer:
       frontend.close()
     let initialRoot = frontend.fileTree.rootPath
@@ -585,6 +588,7 @@ suite "Kosmo":
     check preview.clickMarkdownLink("web")
     check preview.clickMarkdownLink("mail")
     check preview.clickMarkdownLink("other")
+    check browser.openedUrls == @["https://example.test/guide"]
     check preview.clickMarkdownLink("directory")
     require preview.clickMarkdownImage("preview.png")
     check frontend.editorPane.contentView of KosmoImageView
