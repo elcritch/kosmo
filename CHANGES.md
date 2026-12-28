@@ -11,6 +11,8 @@
   multiline text fields such as the chat draft.
 - Linux and FreeBSD builds need OpenSSL 3. `kosmo-remote` does not.
 - Restore the release builds that failed for 1.2.1.
+- Pin Moe to a tested commit, so `nim install_kosmo` works in source checkouts
+  that already have an older Moe.
 - CI builds the Windows tests on Linux under Wine and runs them on Windows.
 - CI reuses compiler output from the latest `main` build.
 
