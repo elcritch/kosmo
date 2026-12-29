@@ -3,6 +3,11 @@
 ## Unreleased
 
 - Update Merenda to 0.40.5.
+- Agent tabs show a spinner while one of their chats works.
+- The file tree shows a spinner beside the branch menu while a Git operation,
+  such as a branch switch or pull, runs.
+- Mermaid and SVG zoom buttons keep their labels in every theme.
+- The chat's usage meters no longer cut off "100%".
 - Split Markdown previews of the same file share one parsed document in released
   builds.
 

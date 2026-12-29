@@ -991,6 +991,15 @@ proc adoptActiveBuffer(
       view.lastTabs.setLen(0)
       return
 
+proc syncTabActivity(view: KosmoEditorView) =
+  if view.documentTabs of KosmoActivityTabs:
+    var working: seq[string]
+    if not view.dockGroup.isNil:
+      for document in view.dockGroup[].documents:
+        if document.working:
+          working.add document.identifier
+    KosmoActivityTabs(view.documentTabs).workingTabs = working
+
 proc syncTabs(view: KosmoEditorView, tabs: seq[KosmoTab]) =
   let visibleTabs = view.visibleTabs(tabs)
   if view.documentTabs.isNil:
@@ -1055,15 +1064,15 @@ proc syncTabs(view: KosmoEditorView, tabs: seq[KosmoTab]) =
         selectedIdentifier = tab.id.tabIdentifier
         break
 
-  if visibleTabs == view.lastTabs and models == view.documentTabs.models() and
-      selectedIdentifier == view.documentTabs.selectedIdentifier:
-    return
-  view.syncingTabs = true
-  defer:
-    view.syncingTabs = false
-  view.documentTabs.models = models
-  view.documentTabs.selectedIdentifier = selectedIdentifier
-  view.lastTabs = visibleTabs
+  if visibleTabs != view.lastTabs or models != view.documentTabs.models() or
+      selectedIdentifier != view.documentTabs.selectedIdentifier:
+    view.syncingTabs = true
+    defer:
+      view.syncingTabs = false
+    view.documentTabs.models = models
+    view.documentTabs.selectedIdentifier = selectedIdentifier
+    view.lastTabs = visibleTabs
+  view.syncTabActivity()
 
 proc isActiveEditorGroup(view: KosmoEditorView): bool =
   if view.tabsDelegate.isNil or view.tabsDelegate.dockController.isNil:
@@ -3105,7 +3114,7 @@ protocol KosmoEditorHintSurface of KosmoHintSurfaceProtocol:
 
 proc newKosmoEditorView*(editor = newKosmoEditor()): KosmoEditorView =
   let tabs = KosmoDocumentTabs()
-  tabs.initDocumentTabsFields()
+  tabs.initActivityTabsFields()
   discard tabs.withProtocol(KosmoDocumentTabsKeyEquivalents)
   result = KosmoEditorView(
     editor: editor,
@@ -4562,6 +4571,7 @@ proc newKosmoMarkdownView(editorView: KosmoEditorView): KosmoMarkdownView =
   # Keep NimKit's default highlighter. A shared NimKit shares documents and colors
   # code in the background only for its own copy of that procedure.
   result.initMarkdownViewFields()
+  result.useCompactDiagramButtons()
   result.scrollView().controlScrollMultiplier = KosmoControlScrollMultiplier
   discard result.withProtocol(MarkdownReaderPresentation)
   discard result.withProtocol(KosmoMarkdownHintSurface)

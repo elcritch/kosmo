@@ -9,7 +9,7 @@ import merenda/nimkit except performKeyEquivalent
 from merenda/nimkit/core import MenuDelegateProtocol, performKeyEquivalent
 import merenda/nimkit/viewgeometry
 import merenda/foundation/backrefs
-import ./config
+import ./[config, workspinner]
 import merenda/services/filesystem/listings
 import kosmo/services/filesystem/workspacefiles
 import kosmo/services/git/status as gitstatus
@@ -61,6 +61,8 @@ type
     xOnOpenFile: FileTreeOpenHandler
     onItemAction*: FileTreeItemActionHandler
     onGitStatus*: proc(snapshot: gitstatus.GitStatusSnapshot) {.closure.}
+    onGitActivity*: proc(active: bool) {.closure.}
+      ## A Git action, such as a branch switch or pull, started or finished.
     onBranchSwitched*: proc(root, branch: string, code: int, output: string) {.closure.}
     onRepositoryUpdated*: proc(
       root, branch: string,
@@ -94,6 +96,7 @@ type
     filterField*: nimkit.TextField
     scopeButton*: nimkit.PopupMenuButton
     branchButton*: nimkit.PopupMenuButton
+    gitSpinner*: WorkSpinner ## Runs beside the branch menu during a Git action.
     onSelectBranch*: proc(root, branch: string) {.closure.}
     onCheckOutRemoteBranch*: proc(root, remoteBranch: string) {.closure.}
     onCompareBranch*: proc(root, branch: string) {.closure.}
@@ -138,6 +141,8 @@ const
   FileBrowserControlInset = 8.0'f32
   FileBrowserControlHeight = 26.0'f32
   FileBrowserControlRowHeight = 42.0'f32
+  GitSpinnerSide = 16.0'f32
+  GitSpinnerGap = 6.0'f32
 
 proc filterQuery(tree: FileTree): string =
   if tree.xRegularExpression:
@@ -903,6 +908,10 @@ proc workspaceGitChanged(tree: FileTree) {.slot.} =
   if not tree.xGitStatusService.isNil:
     discard tree.xGitStatusService.refresh()
 
+proc gitActivityChanged(tree: FileTree, active: bool) {.slot.} =
+  if not tree.onGitActivity.isNil:
+    tree.onGitActivity(active)
+
 proc branchSwitched(
     tree: FileTree, root, branch: string, code: int, output: string
 ) {.slot.} =
@@ -958,8 +967,10 @@ proc startGitStatusMonitoring*(
     return
   if not tree.xGitStatusService.isNil:
     tree.xGitStatusService.close()
+    tree.gitActivityChanged(false)
   result = gitstatus.newGitStatusService(refreshInterval = refreshInterval)
   result.connect(gitstatus.gitStatusDidRefresh, tree, applyRefreshedGitStatus)
+  result.connect(gitstatus.gitActionActivityDidChange, tree, gitActivityChanged)
   result.connect(gitstatus.gitBranchDidSwitch, tree, branchSwitched)
   result.connect(gitstatus.gitRepositoryDidUpdate, tree, repositoryUpdated)
   tree.xGitStatusService = result
@@ -987,12 +998,16 @@ proc stopGitStatusMonitoring*(tree: FileTree) =
   tree.xGitStatusService.disconnect(
     gitstatus.gitStatusDidRefresh, tree, applyRefreshedGitStatus
   )
+  tree.xGitStatusService.disconnect(
+    gitstatus.gitActionActivityDidChange, tree, gitActivityChanged
+  )
   tree.xGitStatusService.disconnect(gitstatus.gitBranchDidSwitch, tree, branchSwitched)
   tree.xGitStatusService.disconnect(
     gitstatus.gitRepositoryDidUpdate, tree, repositoryUpdated
   )
   tree.xGitStatusService.close()
   tree.xGitStatusService = nil
+  tree.gitActivityChanged(false)
 
 proc onOpenFile*(tree: FileTree): FileTreeOpenHandler =
   tree.xOnOpenFile
@@ -1558,6 +1573,12 @@ protocol FileBrowserPanelLayout of nimkit.ViewLayoutProtocol:
       treeHeight =
         max(bounds.size.height - branchHeight - searchHeight - scopeHeight, 0.0'f32)
       contentWidth = max(bounds.size.width - FileBrowserControlInset * 2.0'f32, 0.0'f32)
+      # Narrow the menu during a Git action so the spinner never covers the branch.
+      spinnerWidth =
+        if panel.gitSpinner.hidden:
+          0.0'f32
+        else:
+          GitSpinnerSide + GitSpinnerGap
       closeWidth = min(FileBrowserControlHeight, contentWidth / 2.0'f32)
       filterWidth = max(contentWidth - 2 * closeWidth - 12.0'f32, 0.0'f32)
     panel.fileTree.setFrameFromLayout(
@@ -1615,8 +1636,21 @@ protocol FileBrowserPanelLayout of nimkit.ViewLayoutProtocol:
       nimkit.rect(
         FileBrowserControlInset,
         FileBrowserControlInset,
-        contentWidth,
+        max(contentWidth - spinnerWidth, 0.0'f32),
         min(FileBrowserControlHeight, branchHeight),
+      )
+    )
+    panel.gitSpinner.progressColor = panel
+      .effectiveAppearance()
+      .resolveTextFieldStyle(
+        nimkit.controlStyle(nimkit.srTextField, classes = @[nimkit.LabelStyleClass])
+      ).text.color
+    panel.gitSpinner.setFrameFromLayout(
+      nimkit.rect(
+        FileBrowserControlInset + contentWidth - GitSpinnerSide,
+        FileBrowserControlInset + (FileBrowserControlHeight - GitSpinnerSide) / 2,
+        GitSpinnerSide,
+        min(GitSpinnerSide, branchHeight),
       )
     )
 
@@ -1673,6 +1707,7 @@ proc newFileBrowserPanel*(tree: FileTree): FileBrowserPanel =
     filterField: filterField,
     scopeButton: scopeButton,
     branchButton: branchButton,
+    gitSpinner: newWorkSpinner("kosmo.git.working", "Git operation running"),
     closeFilterButton: closeFilterButton,
     expressionButton: newExpressionButton(),
     errorLabel: nimkit.newStatusLabel(""),
@@ -1700,6 +1735,7 @@ proc newFileBrowserPanel*(tree: FileTree): FileBrowserPanel =
   result.addSubview(result.errorLabel)
   result.addSubview(scopeButton)
   result.addSubview(branchButton)
+  result.addSubview(result.gitSpinner)
   # Cascading menus need room beyond the clipped sidebar and a native popup's bounds.
   branchButton.popupPresentation = nimkit.ppInline
   let branchMenuDelegate = BranchMenuDelegate(panel: panel)
@@ -1715,6 +1751,10 @@ proc newFileBrowserPanel*(tree: FileTree): FileBrowserPanel =
     discard snapshot
     if not panel.isNil:
       panel{}.updateBranches()
+  tree.onGitActivity = proc(active: bool) =
+    if not panel.isNil:
+      panel{}.gitSpinner.working = active
+      panel{}.setNeedsLayout()
   discard result.withProtocol(FileBrowserPanelCommands)
   discard result.withProtocol(FileBrowserPanelMenuCommands)
   discard result.withProtocol(FileBrowserPanelLayout)

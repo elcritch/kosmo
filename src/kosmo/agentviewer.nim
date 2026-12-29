@@ -380,6 +380,18 @@ func tabTitle*(panel: KosmoAgentPanel): string =
   if activity in {caWorking, caWaiting}:
     result.add " · " & activity.activityTitle()
 
+func isWorking*(panel: KosmoAgentPanel): bool =
+  ## Whether the displayed chat, or another chat this tab runs, is working.
+  ## A chat that waits for the person's input isn't.
+  if panel.closed:
+    return
+  if panel.sessionStatus().activity == caWorking:
+    return true
+  for chat in panel.chats:
+    if (chat.running or chat.background) and chat.approvals.len == 0 and
+        panel.statuses.getOrDefault(chat.session.key).activity != caWaiting:
+      return true
+
 proc updateHistory(panel: KosmoAgentPanel) =
   panel.chatList.updateChats(
     panel.chatChoices(), panel.chatFilter.stringValue, panel.session.key
@@ -2395,9 +2407,11 @@ protocol ChatComposerLayout of ViewLayoutProtocol:
     var labelWidth = max(0.0'f32, actionX - gap - inset)
     for meter in [panel.weeklyMeter, panel.fiveHourMeter]:
       var width = 0.0'f32
-      if not meter.isHidden and labelWidth >= minLabelWidth + gap + RateMeterWidth:
-        width = RateMeterWidth
-        labelWidth -= width + gap
+      if not meter.isHidden:
+        let preferred = meter.preferredWidth()
+        if labelWidth >= minLabelWidth + gap + preferred:
+          width = preferred
+          labelWidth -= width + gap
       meter.setFrameFromLayout(rect(inset + labelWidth + gap, rowY, width, 28))
     panel.composerLabel.hidden = labelWidth < minLabelWidth
     panel.composerLabel.setFrameFromLayout(rect(inset, rowY, labelWidth, 28))
@@ -3513,6 +3527,7 @@ proc newKosmoAgentPanel*(
   result.effortButton.accessibilityIdentifier = "kosmo.agent.effort"
   result.accessButton.accessibilityIdentifier = "kosmo.agent.permissions"
   result.priorityButton.accessibilityIdentifier = "kosmo.agent.priority"
+  result.markdownView.useCompactDiagramButtons()
   result.spinnerAnimation = newAnimation(initDuration(seconds = 1), loopCount = -1)
   result.spinnerAnimation.cadence = spinnerCadence()
   result.spinnerAnimation.connect(progressChanged, result, advanceSpinners)

@@ -748,6 +748,7 @@ proc newKosmoGitHubPanel(
     repositoryBacked: repositoryBacked,
     refreshInterval: initDuration(milliseconds = refreshIntervalMilliseconds),
   )
+  result.markdownView.useCompactDiagramButtons()
   result.initViewFields()
   result.markdownView.scrollView().controlScrollMultiplier =
     KosmoControlScrollMultiplier

@@ -4,7 +4,7 @@ import figdraw
 
 import merenda/nimkit
 import merenda/nimkit/mainthread
-import kosmo/services/git/status
+import kosmo/services/git/[processes, status]
 import kosmo
 import kosmo/services/filesystem/workspacefiles
 import fixtures/ui
@@ -1452,6 +1452,58 @@ suite "Kosmo file browser item actions":
     frontend.fileTree.onItemAction(path, ftiaDelete)
     check dialogs == @["Delete topic", "Delete draft.txt"]
     check fileExists(path)
+
+  test "the branch menu shows a spinner only while a Git action runs":
+    let root = createTempDir("kosmo-git-spinner-", "")
+    defer:
+      removeDir(root)
+    for arguments in [
+      @["init", "-q", "-b", "main"],
+      @[
+        "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "-c",
+        "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first",
+      ],
+      @["branch", "other"],
+    ]:
+      require runGitCommand(root, arguments).exitCode == 0
+    let
+      window = newWindow("Git spinner", frame = rect(0, 0, 300, 400))
+      clock = window.animationScheduler()
+      tree = newFileTree(root)
+      panel = newFileBrowserPanel(tree)
+      spinner = panel.gitSpinner
+    defer:
+      tree.stopGitStatusMonitoring()
+      window.close()
+    window.setContentView(panel)
+    discard tree.startGitStatusMonitoring()
+    # Status scans don't count as Git operations.
+    check not spinner.animating
+    require tree.waitForGitStatus(10_000)
+    panel.layoutSubtreeIfNeeded()
+    check panel.branchButton.title == "main"
+    let width = panel.branchButton.frame().size.width
+
+    require tree.switchBranch(root, "other")
+    panel.layoutSubtreeIfNeeded()
+    check spinner.animating and not spinner.isHidden
+    check panel.branchButton.frame().maxX <= spinner.frame().minX
+    check clock.animationCount() == 1
+    require tree.waitForGitStatus(10_000)
+    panel.layoutSubtreeIfNeeded()
+    check not spinner.animating and spinner.isHidden
+    check clock.animationCount() == 0
+    check panel.branchButton.title == "other"
+    check panel.branchButton.frame().size.width == width
+
+    # Failed operations and closed services stop it too.
+    require tree.switchBranch(root, "missing")
+    check spinner.animating
+    require tree.waitForGitStatus(10_000)
+    check not spinner.animating
+    require tree.switchBranch(root, "main")
+    tree.stopGitStatusMonitoring()
+    check not spinner.animating
 
   test "rename alert shows its accessory and action buttons":
     let alert =

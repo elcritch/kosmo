@@ -1861,7 +1861,7 @@ proc deliverAgentHookEvent*(
   ## Update open Agent session tabs for the event's project.
   for (group, document, panel) in frontend.agentDocuments():
     if panel.handleHookEvent(event):
-      group.syncAgentTitle(document, panel)
+      group.syncAgentTab(document, panel)
       result = true
 
 proc showGitDiff*(frontend: KosmoApplication, path = ""): bool {.discardable.} =
