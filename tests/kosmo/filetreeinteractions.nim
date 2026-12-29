@@ -236,6 +236,45 @@ suite "Kosmo file tree interactions":
     require cleanupAll.perform(nil)
     check reviewed == @["done"]
 
+  test "worktrees without a branch are listed after the branches":
+    let root = createTempDir("kosmo-worktree-detached-", "")
+    defer:
+      removeDir(root)
+    let
+      tree = newFileTree(root)
+      panel = newFileBrowserPanel(tree)
+      detached = GitWorktreeInfo(path: root & "-bisect", head: "d", detached: true)
+      missing = GitWorktreeInfo(
+        path: root & "-missing", head: "e", detached: true, prunable: true
+      )
+    tree.applyGitStatus(
+      GitStatusSnapshot(
+        rootPath: root,
+        isRepository: true,
+        branch: "main",
+        branches: @["main"],
+        worktrees: @[
+          GitWorktreeInfo(
+            path: root, head: "c", branch: "main", main: true, current: true
+          ), detached, missing,
+        ],
+      )
+    )
+    let menu = panel.branchButton.menu()
+    require menu.items().len == 4
+    check menu[1].title == detached.path.lastPathPart() & " (detached)"
+    check menu[1].textColor.isSome
+    var switched: seq[string]
+    panel.onSelectWorktree = proc(target: string, worktree: GitWorktreeInfo) =
+      switched.add worktree.path
+    require menu[1].perform(nil)
+    check switched == @[detached.path]
+    let actions = menu[1].optionSubmenu().items()
+    check actions[0].enabled
+    check actions[^1].title == "Remove Worktree " & detached.path.lastPathPart() & "…"
+    check not menu[2].optionSubmenu().items()[0].enabled
+    check menu[3].title == "Repository"
+
   test "worktree menus fetch the default branch and create or remove worktrees":
     let root = createTempDir("kosmo-worktree-menu-", "")
     defer:
@@ -309,6 +348,21 @@ suite "Kosmo file tree interactions":
       terminalDirectories.add directory
     require linkedActions[4].perform(nil)
     check terminalDirectories == @[linked.path]
+    check linkedActions[0].title == "Switch to Worktree " & linked.path.lastPathPart()
+    check linkedActions[0].enabled
+    var
+      switched: seq[GitWorktreeInfo]
+      branchSwitches: seq[string]
+    panel.onSelectWorktree = proc(target: string, worktree: GitWorktreeInfo) =
+      check target == root
+      switched.add worktree
+    panel.onSelectBranch = proc(target, branch: string) =
+      branchSwitches.add branch
+    require menu[2].perform(nil)
+    require linkedActions[0].perform(nil)
+    require menu[0].perform(nil)
+    check switched == @[linked, linked]
+    check branchSwitches == @["main"]
     check not linkedActions[^2].enabled
     require mainCheckout.perform(nil)
     check requests[^1] ==

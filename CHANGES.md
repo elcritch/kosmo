@@ -3,6 +3,12 @@
 ## Unreleased
 
 - Update Merenda to 0.40.5.
+- Choose a branch checked out in another worktree from the file tree's branch
+  menu to switch the window to that worktree. The project folders and open files
+  move to its versions, and files it doesn't have stay open. Worktrees without
+  a branch are listed too.
+- Removing a worktree is no longer refused because an open folder's name starts
+  with the worktree's name.
 - Agent tabs show a spinner while one of their chats works.
 - The file tree shows a spinner beside the branch menu while a Git operation,
   such as a branch switch or pull, runs.

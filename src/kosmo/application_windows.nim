@@ -1284,15 +1284,6 @@ proc canChangeGitWorkTree(
         return false
   true
 
-proc canonicalPath(path: string): string =
-  try:
-    expandFilename(path)
-  except OSError:
-    normalizedPath(absolutePath(path))
-
-func pathWithin(path, directory: string): bool =
-  path == directory or path.startsWith(directory / "")
-
 proc canRemoveWorktree(
     frontend: KosmoApplication,
     manager: KosmoWindowManager,
@@ -2511,6 +2502,8 @@ proc syncStickyFolder(frontend: KosmoApplication) =
   if not frontend.isNil and not frontend.documentView.isNil:
     frontend.documentView.stickyBoard.showStickyFolder(frontend.stickyFolder())
 
+include application_worktrees
+
 proc stickyBoard*(frontend: KosmoApplication): KosmoStickyBoard =
   ## Return the floating sticky notes for this window.
   if not frontend.isNil and not frontend.documentView.isNil:
@@ -2929,6 +2922,11 @@ proc newKosmoApplication*(
     if not frontendRef.isNil and not branchManager.isNil and
         frontendRef{}.canChangeGitWorkTree(branchManager{}, "Cannot switch branch"):
       discard frontendRef{}.fileTree.switchBranch(root, branch)
+  fileBrowserPanel.onSelectWorktree = proc(
+      root: string, worktree: gitstatus.GitWorktreeInfo
+  ) =
+    if not frontendRef.isNil:
+      discard frontendRef{}.switchWorktree(root, worktree.path)
   fileBrowserPanel.onCheckOutRemoteBranch = proc(root, remoteBranch: string) =
     if not frontendRef.isNil and not branchManager.isNil and
         frontendRef{}.canChangeGitWorkTree(

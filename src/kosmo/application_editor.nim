@@ -4601,24 +4601,15 @@ proc newKosmoMarkdownView(editorView: KosmoEditorView): KosmoMarkdownView =
   discard
     result.replaceMethod(nimkitSelectors.performKeyEquivalent(), keyEquivalentMethod)
 
-proc openImageTab(view: KosmoEditorView, path: string, temporary: bool): bool =
-  if view.dockGroup.isNil or view.tabsDelegate.isNil or
-      view.tabsDelegate.dockController.isNil:
-    return
-  let
-    controller = view.tabsDelegate.dockController[]
-    resolved = resolvedEditorFilePath(path, view.editor.workingDirectory())
-    identifier = "kosmo.image." & resolved
-  for group in controller.groups:
-    let document = group.documentForIdentifier(identifier)
-    if not document.isNil:
-      if not temporary:
-        document.styleClasses.setLen(0)
-      controller.activatePaneTab(group, identifier)
-      return true
+func imageTabIdentifier(path: string): string =
+  "kosmo.image." & path
 
+proc newImageDocument(
+    controller: KosmoDockController, path: string
+): KosmoPaneDocument =
   let
-    panel = newKosmoImageView(resolved)
+    identifier = path.imageTabIdentifier()
+    panel = newKosmoImageView(path)
     weakController = controller.unsafeWeakRef()
   let keyHandler: nimkit.DynamicMethod = proc(
       self: nimkit.DynamicAgent, invocation: var nimkit.Invocation
@@ -4631,22 +4622,40 @@ proc openImageTab(view: KosmoEditorView, path: string, temporary: bool): bool =
           )
           return
   discard panel.replaceMethod(nimkitSelectors.performKeyEquivalent(), keyHandler)
-  let document = newKosmoPaneDocument(
+  newKosmoPaneDocument(
     identifier,
-    resolved.lastPathPart(),
+    path.lastPathPart(),
     panel,
-    tooltip = resolved,
+    tooltip = path,
     onClose = proc(document: KosmoPaneDocument): bool =
       KosmoImageView(document.contentView).close()
       true,
   )
+
+proc openImageTab(view: KosmoEditorView, path: string, temporary: bool): bool =
+  if view.dockGroup.isNil or view.tabsDelegate.isNil or
+      view.tabsDelegate.dockController.isNil:
+    return
+  let
+    controller = view.tabsDelegate.dockController[]
+    resolved = resolvedEditorFilePath(path, view.editor.workingDirectory())
+    identifier = resolved.imageTabIdentifier()
+  for group in controller.groups:
+    let document = group.documentForIdentifier(identifier)
+    if not document.isNil:
+      if not temporary:
+        document.styleClasses.setLen(0)
+      controller.activatePaneTab(group, identifier)
+      return true
+
+  let document = controller.newImageDocument(resolved)
   if temporary:
     document.styleClasses.add KosmoPreviewTabStyleClass
   result = controller.openPaneDocument(view.dockGroup[], document)
   if result:
     view.closeImagePreview(keep = identifier)
   else:
-    panel.close()
+    discard document.close()
 
 proc openHelpDocument(view: KosmoEditorView): bool =
   if view.isNil or view.dockGroup.isNil or view.tabsDelegate.dockController.isNil:

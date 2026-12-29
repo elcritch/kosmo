@@ -98,6 +98,8 @@ type
     branchButton*: nimkit.PopupMenuButton
     gitSpinner*: WorkSpinner ## Runs beside the branch menu during a Git action.
     onSelectBranch*: proc(root, branch: string) {.closure.}
+    onSelectWorktree*:
+      proc(root: string, worktree: gitstatus.GitWorktreeInfo) {.closure.}
     onCheckOutRemoteBranch*: proc(root, remoteBranch: string) {.closure.}
     onCompareBranch*: proc(root, branch: string) {.closure.}
     onUpdateRepository*:
@@ -873,6 +875,56 @@ proc removeRootPath*(tree: FileTree, path: string): bool {.discardable.} =
   tree.reloadRoots(expanded)
   result = true
 
+proc replaceRootPaths*(
+    tree: FileTree, relocate: proc(path: string): Option[string] {.closure.}
+): bool {.discardable.} =
+  ## Move top-level folders to the directories `relocate` returns, keeping their
+  ## order, expanded folders, and selection. A none leaves a path where it is.
+  if tree.isNil or relocate.isNil:
+    return
+  let
+    selected = tree.selectedItemIdentifier()
+    previousExpanded =
+      if tree.filterQuery().len > 0:
+        tree.xExpandedBeforeFilter
+      else:
+        tree.expandedItemIdentifiers()
+  var roots, expanded: seq[string]
+  for root in tree.xRootPaths:
+    var path = relocate(root).get(root)
+    path =
+      if dirExists(path):
+        normalizedPath(absolutePath(path))
+      else:
+        root
+    if path notin roots:
+      roots.add path
+      if root in previousExpanded:
+        expanded.add path
+  if roots == tree.xRootPaths:
+    return
+  for identifier in previousExpanded:
+    let path = relocate(identifier).get(identifier)
+    if path notin expanded and dirExists(path):
+      for root in roots:
+        if path.isRelativeTo(root):
+          expanded.add path
+          break
+  for root in tree.xRootPaths:
+    if root notin roots:
+      tree.xGitSnapshots.del(root)
+  tree.xRootPaths = roots
+  tree.xRootPath = roots[0]
+  if not tree.onGitStatus.isNil:
+    tree.onGitStatus(gitstatus.GitStatusSnapshot())
+  discard tree.rebuildGitStates()
+  if not tree.xGitStatusService.isNil:
+    tree.xGitStatusService.rootPaths = roots
+  tree.reloadRoots(expanded)
+  if selected.len > 0:
+    discard tree.selectItemWithIdentifier(relocate(selected).get(selected))
+  result = true
+
 proc refresh*(tree: FileTree) =
   ## Discard cached directory listings and reload the visible hierarchy.
   tree.xWorkspaceFiles.refresh()
@@ -1060,6 +1112,25 @@ proc branchActionItem(
             gitstatus.GitRepositoryAction.UpdateBranch
         panel.onUpdateRepository(root, branch, action)
 
+proc worktreeSwitchItem(
+    panel: FileBrowserPanel,
+    root, title: string,
+    worktree: gitstatus.GitWorktreeInfo,
+    enabled = true,
+): nimkit.MenuItem =
+  let action = nimkit.actionSelector("kosmo.worktree.switch")
+  result = nimkit.newMenuItem(title, action)
+  result.enabled = enabled
+  result.validates = false
+  result.target = nimkit.newActionTarget(action, panel, (root, worktree)) do(
+    panel: FileBrowserPanel,
+    context: tuple[root: string, worktree: gitstatus.GitWorktreeInfo],
+    sender: nimkit.DynamicAgent
+  ):
+    let (root, worktree) = context
+    if not panel.onSelectWorktree.isNil:
+      panel.onSelectWorktree(root, worktree)
+
 proc branchRemovalItem(
     panel: FileBrowserPanel,
     root, base, title: string,
@@ -1137,6 +1208,11 @@ proc worktreeTerminalItem(
     if not panel.onOpenTerminal.isNil:
       panel.onOpenTerminal(path)
 
+proc gitWorktrees*(tree: FileTree, root: string): seq[gitstatus.GitWorktreeInfo] =
+  ## The worktrees last reported for a project root's repository.
+  if not tree.isNil and root in tree.xGitSnapshots:
+    result = tree.xGitSnapshots[root].worktrees
+
 proc branchMenuInputs(tree: FileTree): BranchMenuInputs =
   result.rootPaths = tree.rootPaths
   for root in tree.rootPaths:
@@ -1191,6 +1267,7 @@ proc updateBranches(panel: FileBrowserPanel) =
       mainWorktree = ""
       linkedWorktrees: Table[string, gitstatus.GitWorktreeInfo]
       otherWorktrees: Table[string, gitstatus.GitWorktreeInfo]
+      detachedWorktrees: seq[gitstatus.GitWorktreeInfo]
     for worktree in snapshot.worktrees:
       if worktree.main:
         mainWorktree = worktree.path
@@ -1200,6 +1277,8 @@ proc updateBranches(panel: FileBrowserPanel) =
           otherWorktrees[worktree.branch] = worktree
         if not worktree.main and not worktree.bare:
           linkedWorktrees[worktree.branch] = worktree
+      elif worktree.detached and not worktree.current and not worktree.bare:
+        detachedWorktrees.add worktree
     for branch in snapshot.branchInfo:
       if not branch.protected and branch.name != snapshot.branch:
         branchInfo[branch.name] = branch
@@ -1211,25 +1290,42 @@ proc updateBranches(panel: FileBrowserPanel) =
       else:
         ""
     for branch in snapshot.branches:
+      # Git refuses to check a branch out twice, so go to the worktree that has it.
       let
-        item = branchActionItem(
-          panel, root, branch, prefix & branch, BranchMenuAction.Switch
-        )
+        inWorktree = branch in otherWorktrees
+        item =
+          if inWorktree:
+            worktreeSwitchItem(panel, root, prefix & branch, otherWorktrees[branch])
+          else:
+            branchActionItem(
+              panel, root, branch, prefix & branch, BranchMenuAction.Switch
+            )
         isCurrent = branch == snapshot.branch
         actions = nimkit.newMenu(branch)
       item.state = if isCurrent: nimkit.bsOn else: nimkit.bsOff
-      if branch in otherWorktrees:
+      if inWorktree:
         item.textColor = some(GitWorktreeBranchColor)
-      discard actions.add(
-        branchActionItem(
-          panel,
-          root,
-          branch,
-          "Switch to Branch",
-          BranchMenuAction.Switch,
-          not isCurrent,
+        let worktree = otherWorktrees[branch]
+        discard actions.add(
+          worktreeSwitchItem(
+            panel,
+            root,
+            "Switch to Worktree " & worktree.path.lastPathPart(),
+            worktree,
+            not worktree.prunable and worktree.path notin openWorktrees,
+          )
         )
-      )
+      else:
+        discard actions.add(
+          branchActionItem(
+            panel,
+            root,
+            branch,
+            "Switch to Branch",
+            BranchMenuAction.Switch,
+            not isCurrent,
+          )
+        )
       discard actions.add(
         branchActionItem(
           panel,
@@ -1288,6 +1384,28 @@ proc updateBranches(panel: FileBrowserPanel) =
             panel, root, snapshot.cleanupBase, title, @[info], info.merged, false
           )
         )
+      item.optionSubmenu = actions
+      discard menu.add(item)
+    for worktree in detachedWorktrees:
+      let
+        name = worktree.path.lastPathPart()
+        item = worktreeSwitchItem(panel, root, prefix & name & " (detached)", worktree)
+        actions = nimkit.newMenu(name)
+        isOpen = worktree.path in openWorktrees
+      item.textColor = some(GitWorktreeBranchColor)
+      discard actions.add(
+        worktreeSwitchItem(
+          panel,
+          root,
+          "Switch to Worktree " & name,
+          worktree,
+          not worktree.prunable and not isOpen,
+        )
+      )
+      discard actions.add(worktreeTerminalItem(panel, worktree))
+      if not worktree.main:
+        actions.addSeparator()
+        discard actions.add(worktreeRemovalItem(panel, root, worktree, not isOpen))
       item.optionSubmenu = actions
       discard menu.add(item)
     let update = nimkit.newMenuItem(prefix & "Repository")

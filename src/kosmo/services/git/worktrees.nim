@@ -1,6 +1,6 @@
 ## List, create, and remove the linked worktrees of a Git repository.
 
-import std/[os, strutils]
+import std/[options, os, strutils]
 import ./processes
 
 const LocalBranchPrefix = "refs/heads/"
@@ -18,6 +18,64 @@ type
     ## empty `path` selects `defaultWorktreePath`.
     path*, branch*, base*: string
     createBranch*: bool
+
+  GitWorktreeMove* = object ## Maps paths in one worktree to the same places in another.
+    source*, target*: string
+    worktrees: seq[string] ## Every worktree of the repository.
+
+proc canonicalPath*(path: string): string =
+  ## Resolve links the way Git reports worktree paths. A missing file or folder
+  ## keeps its name below its resolved parent.
+  try:
+    result = expandFilename(path)
+  except OSError:
+    result = normalizedPath(absolutePath(path))
+    let parent = result.parentDir()
+    if parent.len > 0 and parent != result:
+      result = parent.canonicalPath() / result.lastPathPart()
+
+func pathWithin*(path, directory: string): bool =
+  ## Whether `path` is `directory` or below it, for two canonical paths.
+  path == directory or (
+    path.startsWith(directory) and
+    (directory.endsWith(DirSep) or path[directory.len] == DirSep)
+  )
+
+proc initGitWorktreeMove*(
+    worktrees: openArray[GitWorktreeInfo], target: string
+): Option[GitWorktreeMove] =
+  ## Plan a move from the current worktree to `target`, or none when either is
+  ## unknown or they are the same.
+  var move = GitWorktreeMove(target: canonicalPath(target))
+  for worktree in worktrees:
+    let path = canonicalPath(worktree.path)
+    move.worktrees.add path
+    if worktree.current:
+      move.source = path
+  if move.source.len > 0 and move.source != move.target and move.target in move.worktrees:
+    result = some(move)
+
+func owner(move: GitWorktreeMove, path: string): string =
+  ## The innermost worktree holding a canonical path. One may contain others.
+  for worktree in move.worktrees:
+    if worktree.len > result.len and path.pathWithin(worktree):
+      result = worktree
+
+proc inTarget*(move: GitWorktreeMove, path: string): bool =
+  ## Whether the target worktree already holds `path`.
+  move.owner(canonicalPath(path)) == move.target
+
+proc counterpart*(move: GitWorktreeMove, path: string): Option[string] =
+  ## Where `path` is in the target worktree, or none when it is outside the
+  ## source worktree. The result may not exist.
+  let full =
+    if dirExists(path):
+      canonicalPath(path)
+    else:
+      # A linked file keeps its own name rather than its target's.
+      canonicalPath(path.parentDir()) / path.lastPathPart()
+  if move.owner(full) == move.source:
+    result = some(move.target / full[move.source.len .. ^1])
 
 func worktreeBranchSuffix(branch: string): string =
   for character in branch:

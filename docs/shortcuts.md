@@ -519,6 +519,14 @@ branch, copy its name, or fast-forward it from the matching branch on origin.
 The Update submenu is always available. It can fetch from origin or pull the
 current branch with a fast-forward only.
 
+Branches checked out in another worktree are shown in cyan. Choosing one switches
+the window to that worktree: its folders replace the current ones in Files, and
+open files change to the worktree's versions with their tabs, cursors, and splits
+kept. Files the worktree doesn't have stay open from the old one. Save or close
+unsaved files in the current worktree first. Terminals, chats, Git Diff, and
+GitHub tabs stay on the worktree they were opened for. Worktrees with a detached
+`HEAD` are listed by folder name after the branches.
+
 Choose **Clean Up Branch** to remove one verified merged branch, or
 **Update → Clean Up All** to review a checklist of merged local branches.
 Kosmo checks the default branch's history and contents, which can also
