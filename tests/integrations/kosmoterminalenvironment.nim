@@ -1,4 +1,4 @@
-import ../support/[nimkitexports, terminalhelpers]
+import ../support/terminalhelpers
 ## Process-level coverage for the shell environment used by Kosmo terminals.
 
 import std/[monotimes, os, strutils, tempfiles, times, unittest]
@@ -9,23 +9,21 @@ import kosmo
 
 const KosmoLoginPathMarker = "/kosmo/login-profile/bin"
 
-when HasTerminalSessionState:
-  proc pollUntilExit(
-      session: TerminalViewSession, timeout = initDuration(seconds = 10)
-  ): bool =
-    let deadline = getMonoTime() + timeout
-    while getMonoTime() < deadline:
-      discard getCurrentSigilThread().pollAll(NonBlocking)
-      discard session.poll()
-      if session.state() == tssExited:
-        return true
-      sleep(5)
-    session.state() == tssExited
+proc pollUntilExit(
+    session: TerminalViewSession, timeout = initDuration(seconds = 10)
+): bool =
+  let deadline = getMonoTime() + timeout
+  while getMonoTime() < deadline:
+    discard getCurrentSigilThread().pollAll(NonBlocking)
+    discard session.poll()
+    if session.state() == tssExited:
+      return true
+    sleep(5)
+  session.state() == tssExited
 
 suite "Kosmo terminal environment":
   when defined(macosx):
-    testNeeding HasTerminalSessionState,
-      "interactive shells inherit the login profile PATH":
+    test "interactive shells inherit the login profile PATH":
       let
         root = createTempDir("merenda-kosmo-login-shell-", "")
         app = newApplication("Kosmo Login Shell Test")
@@ -54,8 +52,7 @@ suite "Kosmo terminal environment":
 
 suite "Terminal scrollback input":
   when defined(posix):
-    testNeeding HasTerminalSessionState,
-      "Enter returns scrolled history to the live screen immediately":
+    test "Enter returns scrolled history to the live screen immediately":
       let
         session = newTerminalViewSession(columns = 16, rows = 2, maxScrollback = 4)
         view = newTerminalView(session)

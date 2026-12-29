@@ -6,7 +6,7 @@ import ./remote/projects
 import ./agentsessions/remoteprotocol
 export projects, remoteprotocol
 import sigils/[core, threadProxies, threads]
-import sigils/smartptrs
+import thetos/sharedptr
 import merenda/foundation/backgroundworkers
 import
   ./agentsessions/[sessions, livechat, models, turns, catalogs, profiles, ratelimits]

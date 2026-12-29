@@ -4,7 +4,7 @@ import std/[monotimes, options, os, strutils, tempfiles, times, unittest]
 import sigils/threads
 import merenda/nimkit
 import kosmo
-import ../support/[nimkitexports, terminalhelpers]
+import ../support/terminalhelpers
 
 proc waitForTerminalText(view: TerminalView, text: string): bool =
   let deadline = getMonoTime() + initDuration(seconds = 10)
@@ -17,8 +17,7 @@ proc waitForTerminalText(view: TerminalView, text: string): bool =
 
 suite "Kosmo terminal shortcut PTY input":
   when defined(posix):
-    testNeeding HasTerminalSessionState,
-      "Control wheel reaches terminal applications as one mouse report":
+    test "Control wheel reaches terminal applications as one mouse report":
       let
         session = spawnTerminalViewSession(
           initTerminalSpawnOptions(
@@ -48,7 +47,7 @@ suite "Kosmo terminal shortcut PTY input":
       require window.scrollWheelAt(point, deltaY = 1, modifiers = {nimkit.kmControl})
       require terminal.waitForTerminalText("1b 5b 3c 38 30 3b 31 3b 31 4d")
 
-    testNeeding HasTerminalSessionState, "new terminals restore the saved theme":
+    test "new terminals restore the saved theme":
       let
         root = createTempDir("kosmo-terminal-theme-", "")
         path = root / "config.json"
@@ -72,8 +71,7 @@ suite "Kosmo terminal shortcut PTY input":
       check terminal.palette.background == themes[1].palette.background.toColor()
       check terminal.palette != initTerminalPalette()
 
-    testNeeding HasTerminalSessionState,
-      "terminal search edits stay in the focused field until it is dismissed":
+    test "terminal search edits stay in the focused field until it is dismissed":
       let
         session = spawnTerminalViewSession(
           initTerminalSpawnOptions(
@@ -129,8 +127,7 @@ suite "Kosmo terminal shortcut PTY input":
       # Only input sent after dismissing search may reach the PTY.
       require terminal.waitForTerminalText("78 7f")
 
-    testNeeding HasTerminalSessionState,
-      "modifier-click opens a terminal source location in Kosmo":
+    test "modifier-click opens a terminal source location in Kosmo":
       for extension in ["nim", "md"]:
         let
           root = createTempDir("kosmo-terminal-source-click-", "")
@@ -184,8 +181,7 @@ suite "Kosmo terminal shortcut PTY input":
           KosmoBufferCursor(line: 1, column: 3)
         check window.firstResponder() == Responder(group.editorView)
 
-    testNeeding HasTerminalSessionState,
-      "show terminal shortcut creates a right split or reuses the nearest right pane":
+    test "show terminal shortcut creates a right split or reuses the nearest right pane":
       let originalShell = getEnv("SHELL")
       putEnv("SHELL", "/bin/sh")
       defer:
@@ -248,8 +244,7 @@ suite "Kosmo terminal shortcut PTY input":
         check window.firstResponder() == Responder(terminal)
         check target.documents.len == 1
 
-    testNeeding HasTerminalSessionState,
-      "editor pane shortcuts do not leak text into the destination PTY":
+    test "editor pane shortcuts do not leak text into the destination PTY":
       let
         session = spawnTerminalViewSession(
           initTerminalSpawnOptions(
@@ -297,8 +292,7 @@ suite "Kosmo terminal shortcut PTY input":
       # Only the two ordinary characters should reach the PTY: no l or λ.
       require terminal.waitForTerminalText("78 7a")
 
-    testNeeding HasTerminalSessionState,
-      "toolbar focus shortcut passes through to a focused terminal's PTY":
+    test "toolbar focus shortcut passes through to a focused terminal's PTY":
       let
         session = spawnTerminalViewSession(
           initTerminalSpawnOptions(
@@ -338,8 +332,7 @@ suite "Kosmo terminal shortcut PTY input":
       check window.firstResponder() == Responder(terminal)
       require terminal.waitForTerminalText("1b 5b 31 35 7e")
 
-    testNeeding HasTerminalSessionState,
-      "quoted and raw shortcuts reach the PTY exactly once":
+    test "quoted and raw shortcuts reach the PTY exactly once":
       let
         session = spawnTerminalViewSession(
           initTerminalSpawnOptions(

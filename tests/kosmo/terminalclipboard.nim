@@ -1,4 +1,4 @@
-import ../support/[nimkitexports, terminalhelpers]
+import ../support/terminalhelpers
 import std/[strutils, unittest]
 
 import merenda/nimkit
@@ -15,8 +15,7 @@ proc terminalCellPoint(view: TerminalView, row, column: int): Point =
 
 suite "Kosmo terminal clipboard commands":
   when defined(posix):
-    testNeeding HasTerminalSessionState,
-      "Edit menu copy rejoins a wrapped terminal line":
+    test "Edit menu copy rejoins a wrapped terminal line":
       let
         app = newApplication("Kosmo Wrapped Terminal Clipboard Test")
         frontend = newKosmoApplication(app, monitorsGitStatus = false)

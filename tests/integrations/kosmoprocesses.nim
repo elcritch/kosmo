@@ -1,7 +1,7 @@
 ## Kosmo behaviors that need live shells or child-process teardown.
 import std/[monotimes, os, strutils, tempfiles, times, unittest]
 
-import ../support/[nimkitexports, terminalhelpers]
+import ../support/terminalhelpers
 import sigils/threads
 import merenda/nimkit
 import kosmo, pkg/kosmo/cli
@@ -28,8 +28,7 @@ proc terminalCellPoint(view: TerminalView, row, column: int): Point =
 
 suite "Kosmo live terminal clipboard":
   when defined(posix):
-    testNeeding HasTerminalSessionState,
-      "Edit menu and key shortcuts target the focused Kosmo terminal":
+    test "Edit menu and key shortcuts target the focused Kosmo terminal":
       let
         app = newApplication("Kosmo Terminal Clipboard Test")
         frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -114,8 +113,7 @@ suite "Kosmo live terminal clipboard":
       check "70 61 73 74 65 70 61 73 74 65 03" in
         session.screenText().splitWhitespace().join(" ")
 
-    testNeeding HasTerminalSessionState,
-      "new terminals inherit the current terminal directory and follow it":
+    test "new terminals inherit the current terminal directory and follow it":
       let
         root = createTempDir("merenda-kosmo-terminal-cwd-", "")
         nested = root / "nested"
@@ -158,8 +156,7 @@ suite "Kosmo live terminal clipboard":
 
 suite "Kosmo terminal focus input":
   when defined(posix):
-    testNeeding HasTerminalSessionState,
-      "numbered panel switches restore focus reporting and shell input":
+    test "numbered panel switches restore focus reporting and shell input":
       let
         app = newApplication("Kosmo Live Terminal Focus Test")
         frontend = newKosmoApplication(app, monitorsGitStatus = false)
@@ -207,8 +204,7 @@ suite "Kosmo terminal focus input":
 
 suite "Kosmo terminal split lifecycle":
   when defined(posix):
-    testNeeding HasTerminalSessionState,
-      "terminal shortcut opens a tab that can create an independent split pane":
+    test "terminal shortcut opens a tab that can create an independent split pane":
       let frontend = newKosmoApplication(newApplication("Kosmo Terminal Split Test"))
       defer:
         frontend.close()

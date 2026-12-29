@@ -5,14 +5,13 @@ when defined(macosx):
   import darwin/app_kit/[nsapplication, nsevent, nswindow]
   import darwin/foundation/[nsgeometry, nsstring]
   import darwin/objc/runtime
-  from figdraw/windowing/siwinshim import WindowCocoa, nativeWindowHandle
   import siwin/platforms/cocoa/modifierstate
   import siwin/window as siwinwindow
   import sigils/threads
 
   import kosmo
   import merenda/nimkit
-  import ../support/[nimkitexports, terminalhelpers]
+  import ../support/terminalhelpers
 
   proc nativeWindowNumber(window: NSWindow): NSInteger {.objc: "windowNumber".}
   proc makeNativeKeyEvent(
@@ -31,39 +30,37 @@ when defined(macosx):
       "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"
   .}
 
-  when HasNativeWindowAccess:
-    proc sendNativeKey(window: nimkit.Window, characters: string, code: uint16): bool =
-      # Siwin reads current global modifiers on Cocoa, including for synthetic events.
-      let deadline = getMonoTime() + initDuration(seconds = 10)
-      var modifiers: set[siwinwindow.ModifierKey]
-      var ready = false
-      while getMonoTime() < deadline:
-        if tryCurrentModifierState(modifiers) and modifiers == {}:
-          ready = true
-          break
-        discard getCurrentSigilThread().pollAll(NonBlocking)
-        sleep(1)
-      if not ready:
+  proc sendNativeKey(window: nimkit.Window, characters: string, code: uint16): bool =
+    # Siwin reads current global modifiers on Cocoa, including for synthetic events.
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    var modifiers: set[siwinwindow.ModifierKey]
+    var ready = false
+    while getMonoTime() < deadline:
+      if tryCurrentModifierState(modifiers) and modifiers == {}:
+        ready = true
+        break
+      discard getCurrentSigilThread().pollAll(NonBlocking)
+      sleep(1)
+    if not ready:
+      return
+    let native = cast[NSWindow](window.nativeWindowHandleOrNil())
+    for kind in [10, 11]: # NSEventTypeKeyDown and NSEventTypeKeyUp
+      let event = NSEvent.makeNativeKeyEvent(
+        kind,
+        NSMakePoint(0, 0),
+        0,
+        0,
+        native.nativeWindowNumber(),
+        nil,
+        characters.toNSString,
+        characters.toNSString,
+        false,
+        code,
+      )
+      if event == nil:
         return
-      let native =
-        cast[NSWindow](WindowCocoa(window.nativeWindowOrNil()).nativeWindowHandle())
-      for kind in [10, 11]: # NSEventTypeKeyDown and NSEventTypeKeyUp
-        let event = NSEvent.makeNativeKeyEvent(
-          kind,
-          NSMakePoint(0, 0),
-          0,
-          0,
-          native.nativeWindowNumber(),
-          nil,
-          characters.toNSString,
-          characters.toNSString,
-          false,
-          code,
-        )
-        if event == nil:
-          return
-        NSApp.sendEvent(event)
-      true
+      NSApp.sendEvent(event)
+    true
 
   proc waitForTerminalText(terminal: TerminalView, expected: string): bool =
     let deadline = getMonoTime() + initDuration(seconds = 10)
@@ -75,7 +72,7 @@ when defined(macosx):
       sleep(1)
 
   suite "native Cocoa keys in Kosmo panes":
-    testNeeding HasNativeWindowAccess, "editor receives arrows, enter, and backspace":
+    test "editor receives arrows, enter, and backspace":
       let root = createTempDir("kosmo-native-editor-keys-", "")
       let path = root / "test.txt"
       writeFile(path, "abc\ndef\n")
@@ -107,8 +104,7 @@ when defined(macosx):
       check frontend.editorView.editor.bufferCursor().line == 1
       check frontend.editorView.editor.bufferCursor().column == 1
 
-    testNeeding HasNativeWindowAccess and HasTerminalSessionState,
-      "terminal receives arrows, enter, and backspace":
+    test "terminal receives arrows, enter, and backspace":
       let root = createTempDir("kosmo-native-terminal-keys-", "")
       let session = spawnTerminalViewSession(
         initTerminalSpawnOptions(

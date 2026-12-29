@@ -5,49 +5,45 @@ when defined(macosx):
   import darwin/app_kit/[nsapplication, nswindow]
   import darwin/foundation/nsarray
   import darwin/objc/runtime
-  from figdraw/windowing/siwinshim import WindowCocoa, nativeWindowHandle
 
   import merenda/nimkit
-  import ../support/nimkitexports
   import pkg/kosmo/filetree
   import kosmo/services/filesystem/workspacefiles
 
   proc orderedWindows(app: NSApplication): NSArray[NSWindow] {.objc: "orderedWindows".}
   proc isVisible(window: NSWindow): BOOL {.objc: "isVisible".}
 
-  when HasNativeWindowAccess:
-    proc cocoaWindow(window: nimkit.Window): NSWindow =
-      cast[NSWindow](WindowCocoa(window.nativeWindowOrNil()).nativeWindowHandle())
+  proc cocoaWindow(window: nimkit.Window): NSWindow =
+    cast[NSWindow](window.nativeWindowHandleOrNil())
 
-    proc nativeDocumentOrder(windows: openArray[nimkit.Window]): seq[int] =
-      for native in NSApplication.sharedApplication().orderedWindows():
-        for index, window in windows:
-          if native == window.cocoaWindow():
-            result.add index
+  proc nativeDocumentOrder(windows: openArray[nimkit.Window]): seq[int] =
+    for native in NSApplication.sharedApplication().orderedWindows():
+      for index, window in windows:
+        if native == window.cocoaWindow():
+          result.add index
 
-    proc windowIndex(windows: openArray[nimkit.Window], window: nimkit.Window): int =
-      for index, candidate in windows:
-        if candidate == window:
-          return index
-      -1
+  proc windowIndex(windows: openArray[nimkit.Window], window: nimkit.Window): int =
+    for index, candidate in windows:
+      if candidate == window:
+        return index
+    -1
 
-    proc waitForNativeFront(
-        app: Application, windows: openArray[nimkit.Window], frontIndex: int
-    ): bool =
-      let deadline = getMonoTime() + initDuration(seconds = 5)
-      while getMonoTime() < deadline:
-        # A CI desktop may give keyboard focus to another application. Force
-        # our requested document order before checking modal restacking.
-        windows[frontIndex].cocoaWindow().orderFrontRegardless()
-        discard app.runForFrames(1)
-        let order = nativeDocumentOrder(windows)
-        if order.len == windows.len and order[0] == frontIndex:
-          return true
-        sleep(1)
+  proc waitForNativeFront(
+      app: Application, windows: openArray[nimkit.Window], frontIndex: int
+  ): bool =
+    let deadline = getMonoTime() + initDuration(seconds = 5)
+    while getMonoTime() < deadline:
+      # A CI desktop may give keyboard focus to another application. Force
+      # our requested document order before checking modal restacking.
+      windows[frontIndex].cocoaWindow().orderFrontRegardless()
+      discard app.runForFrames(1)
+      let order = nativeDocumentOrder(windows)
+      if order.len == windows.len and order[0] == frontIndex:
+        return true
+      sleep(1)
 
   suite "NimKit native window activation":
-    testNeeding HasNativeWindowAccess,
-      "file tree context menus preserve document window stacking order":
+    test "file tree context menus preserve document window stacking order":
       let
         root = createTempDir("kosmo-native-context-", "")
         path = root / "item.txt"
