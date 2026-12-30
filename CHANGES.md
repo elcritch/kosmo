@@ -1,5 +1,10 @@
 # Changes
 
+## 1.3.2
+
+- Markdown previews and agent chats scroll more smoothly under CPU load with
+  Merenda 0.40.7.
+
 ## 1.3.1
 
 - Windows downloads are paused while its known issues are fixed, and were removed
