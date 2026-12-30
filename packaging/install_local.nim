@@ -150,13 +150,21 @@ when defined(linux) or defined(bsd) or defined(windows):
     run("objcopy", ["--strip-debug", "--add-gnu-debuglink=" & symbols, binary])
     echo "Debug symbols are in ", symbols
 
-proc build(buildDir: string, forRelease = false, debugSymbols = false) =
+type DebugSymbols = enum
+  noSymbols
+  fullSymbols
+  compactSymbols
+
+const debugSymbolFlags: array[DebugSymbols, string] =
+  ["", "--debug-symbols", "--compact-debug-symbols"]
+
+proc build(buildDir: string, forRelease = false, debugSymbols = noSymbols) =
   echo "Building ", app.name
   when defined(macosx):
     if not forRelease:
       var args = @["packaging/macos/install-local.sh", "build", "--nimkit-dynlib"]
-      if debugSymbols:
-        args.add "--debug-symbols"
+      if debugSymbols != noSymbols:
+        args.add debugSymbolFlags[debugSymbols]
       run("bash", args)
       return
 
@@ -205,9 +213,15 @@ proc build(buildDir: string, forRelease = false, debugSymbols = false) =
       # MinGW's C++ linker can switch back to a dynamic pthread runtime after
       # -static-libstdc++. Keep all compiler runtimes static for release builds.
       flags.add "--passL:-static"
-  elif not debugSymbols:
-    # The linker also drops debug information from the C libraries it adds.
-    flags.add ["--debugger:off", "--passL:-Wl,--strip-debug"]
+  else:
+    case debugSymbols
+    of noSymbols:
+      # The linker also drops debug information from the C libraries it adds.
+      flags.add ["--debugger:off", "--passL:-Wl,--strip-debug"]
+    of fullSymbols:
+      flags.add "--debugger:native"
+    of compactSymbols:
+      flags.add ["--debugger:native", "-d:compactDebugSymbols"]
   flags.add ["--nimcache:" & cacheDir, "--out:" & binary]
   var library: string
   let builtLibrary = nimkitBuild / nimkitLibraryName
@@ -254,7 +268,7 @@ proc build(buildDir: string, forRelease = false, debugSymbols = false) =
     copyFile("deps/harfnim/LICENSE", docs / "text-library-licenses" / "harfnim.txt")
     let builtBinary = buildDir / binary.extractFilename
     moveFile(binary, builtBinary)
-    if debugSymbols:
+    if debugSymbols != noSymbols:
       splitDebugSymbols(builtBinary)
     elif not forRelease:
       # Symbols from an earlier build don't match this executable.
@@ -265,15 +279,15 @@ proc build(buildDir: string, forRelease = false, debugSymbols = false) =
   else:
     raise newException(IOError, "unsupported OS: " & hostOS)
 
-proc install(buildDir: string, debugSymbols: bool) =
+proc install(buildDir: string, debugSymbols: DebugSymbols) =
   let buildFirst = "run nim build_kosmo first"
   when defined(macosx):
     let builtBundle = buildDir / (app.name & ".app")
     if not dirExists(builtBundle):
       raise newException(IOError, "missing " & builtBundle & "; " & buildFirst)
     var args = @["packaging/macos/install-local.sh", "install"]
-    if debugSymbols:
-      args.add "--debug-symbols"
+    if debugSymbols != noSymbols:
+      args.add debugSymbolFlags[debugSymbols]
     run("bash", args)
   elif defined(linux) or defined(bsd) or defined(windows):
     let
@@ -301,9 +315,10 @@ proc install(buildDir: string, debugSymbols: bool) =
       installedLibrary = installDir / libraryName
       symbols = binary & ".debug"
       installedSymbols = installed & ".debug"
-    if debugSymbols and not fileExists(symbols):
+    if debugSymbols != noSymbols and not fileExists(symbols):
       raise newException(
-        IOError, "missing " & symbols & "; run nim -d:debugSymbols build_kosmo first"
+        IOError,
+        "missing " & symbols & "; rebuild Kosmo with the requested debug symbols",
       )
     let builtDocs = buildDir / "notices"
     let docs =
@@ -318,7 +333,7 @@ proc install(buildDir: string, debugSymbols: bool) =
     if not fileExists(installedLibrary):
       replaceFile(library, installedLibrary)
     replaceFile(binary, installed)
-    if debugSymbols:
+    if debugSymbols != noSymbols:
       replaceFile(symbols, installedSymbols)
     else:
       # Symbols from an earlier install don't match this executable.
@@ -380,7 +395,7 @@ proc downloadNimkit(): bool =
   if not result:
     echo "No matching NimKit release library is available"
 
-proc buildKosmo(buildRoot: string, skipAtlas, debugSymbols: bool) =
+proc buildKosmo(buildRoot: string, skipAtlas: bool, debugSymbols: DebugSymbols) =
   requireToolVersion("nim", "Nim Compiler Version ", [2, 4, 4])
   if not skipAtlas:
     installDependencies()
@@ -390,7 +405,9 @@ proc buildKosmo(buildRoot: string, skipAtlas, debugSymbols: bool) =
     run("nim", ["buildDynlib"])
   build(buildRoot / app.command, debugSymbols = debugSymbols)
 
-proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild, debugSymbols: bool) =
+proc runKosmoTask(
+    action, buildRoot: string, skipAtlas, skipBuild: bool, debugSymbols: DebugSymbols
+) =
   # Hold the workspace lock while publishing or reading app artifacts.
   createDir(buildRoot)
   let lockPath = buildRoot / ".local-apps.lock"
@@ -432,12 +449,13 @@ when isMainModule:
     build(absolutePath("build/release"), forRelease = true)
     quit(QuitSuccess)
   const usage =
-    "Usage: install_local build|install [--skip-atlas] [--debug-symbols] " &
-    "[--skip-build (install only)]"
+    "Usage: install_local build|install [--skip-atlas] " &
+    "[--debug-symbols|--compact-debug-symbols] [--skip-build (install only)]"
   if paramCount() < 1 or paramStr(1) notin ["build", "install"]:
     quit(usage, QuitFailure)
   let action = paramStr(1)
-  var skipAtlas, skipBuild, debugSymbols: bool
+  var skipAtlas, skipBuild: bool
+  var debugSymbols = noSymbols
   for index in 2 .. paramCount():
     case paramStr(index)
     of "--skip-atlas":
@@ -446,8 +464,12 @@ when isMainModule:
       if action != "install":
         quit(usage, QuitFailure)
       skipBuild = true
-    of "--debug-symbols":
-      debugSymbols = true
+    of "--debug-symbols", "--compact-debug-symbols":
+      let mode =
+        (if paramStr(index) == "--debug-symbols": fullSymbols else: compactSymbols)
+      if debugSymbols notin {noSymbols, mode}:
+        quit(usage, QuitFailure)
+      debugSymbols = mode
     else:
       quit(usage, QuitFailure)
   try:

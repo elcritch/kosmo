@@ -52,6 +52,19 @@ when defined(linux) and defined(gcc):
   # GCC 15 promotes Siwin's generated typed-empty-sequence pointer warning to an error.
   switch("passC", "-Wno-error=incompatible-pointer-types")
 
+when defined(compactDebugSymbols) and not defined(library) and
+    not defined(merendaBuildingNimkit) and not compileOption("noMain"):
+  # Keep native line information for stack traces.
+  for key in ["clang.options.debug", "clang.cpp.options.debug"]:
+    put(key, get(key) & " -gline-tables-only")
+  for key in ["gcc.options.debug", "gcc.cpp.options.debug"]:
+    put(key, get(key) & " -g1")
+  when defined(macosx) and not defined(ios):
+    switch("passL", "-Wl,-dead_strip")
+  elif defined(linux):
+    switch("passC", "-ffunction-sections -fdata-sections")
+    switch("passL", "-Wl,--gc-sections -Wl,--compress-debug-sections=zlib")
+
 # FigDraw owns Vulkan dispatch and loads the driver lazily. Disable the Vulkan
 # bindings' process-wide eager loader so missing drivers can fall back to OpenGL.
 switch("define", "vkCustomLoader")
@@ -83,7 +96,11 @@ proc localAppTask(action: string) =
   var flags = (when defined(skipAtlas): " --skip-atlas" else: "")
   when defined(skipBuild):
     flags.add " --skip-build"
-  when defined(debugSymbols):
+  when defined(compactDebugSymbols):
+    when defined(debugSymbols):
+      quit "Choose either -d:compactDebugSymbols or -d:debugSymbols"
+    flags.add " --compact-debug-symbols"
+  elif defined(debugSymbols):
     flags.add " --debug-symbols"
   exec(
     quoteShell(getCurrentCompilerExe()) &
