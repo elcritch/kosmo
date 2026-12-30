@@ -2,8 +2,8 @@
 
 ## 1.3.1
 
-- Windows downloads are paused while its known issues are fixed. 1.3.0 is the last
-  release with one.
+- Windows downloads are paused while its known issues are fixed, and were removed
+  from earlier releases.
 - Reopen one of your last ten projects from **File → Open Recent Project**.
 - Submenus, such as **Window → Focus Panel**, are no longer hidden when the menu
   bar is inside the window, as on Linux and Windows.

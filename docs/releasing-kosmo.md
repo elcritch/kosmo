@@ -181,11 +181,11 @@ Publishing a GitHub release runs the Linux, FreeBSD and macOS builds and uploads
 resulting archives to that release. Use a `vX.Y.Z` release tag. The executable and
 macOS bundle embed the version without the `v` prefix.
 
-Windows releases are paused until its known issues are fixed; 1.3.0 is the last one
-with a Windows download. Pull requests and manual runs still build Windows, so its
-archives are available as Actions artifacts. To publish it again, remove the `if`
-condition from the `build-windows` job and the check for Windows in `install.sh`. A
-separate job then adds the Windows app and symbols after the native checks pass, and
+Windows releases are paused until its known issues are fixed, and the Windows files
+were removed from earlier releases. Pull requests and manual runs still build Windows,
+so its archives are available as Actions artifacts. To publish it again, remove the
+`if` condition from the `build-windows` job and the check for Windows in `install.sh`.
+A separate job then adds the Windows app and symbols after the native checks pass, and
 updates `SHA256SUMS.txt` while preserving the other checksums.
 
 The workflow can also be run manually. Manual runs upload Actions artifacts without
