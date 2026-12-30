@@ -1550,12 +1550,15 @@ suite "Kosmo file browser item actions":
     check panel.branchButton.title == "other"
     check panel.branchButton.frame().size.width == width
 
-    # Failed operations and closed services stop it too.
+    # Failed operations and closed services stop it too. Git keeps running after
+    # the service closes, so close it during a switch that writes nothing to the
+    # repository being removed.
     require tree.switchBranch(root, "missing")
     check spinner.animating
     require tree.waitForGitStatus(10_000)
     check not spinner.animating
-    require tree.switchBranch(root, "main")
+    require tree.switchBranch(root, "missing")
+    check spinner.animating
     tree.stopGitStatusMonitoring()
     check not spinner.animating
 
