@@ -8,8 +8,9 @@
   release
 --mangle:
   cpp
---debugger:
-  native
+when defined(debugSymbols) or defined(library) or defined(merendaBuildingNimkit) or
+    compileOption("noMain"):
+  switch("debugger", "native")
 --exceptions:
   goto
 --stacktrace:
@@ -52,12 +53,7 @@ when defined(linux) and defined(gcc):
   # GCC 15 promotes Siwin's generated typed-empty-sequence pointer warning to an error.
   switch("passC", "-Wno-error=incompatible-pointer-types")
 
-when defined(debugSymbols) and defined(noDebugSymbols):
-  quit "Choose either -d:debugSymbols or -d:noDebugSymbols"
-
-when defined(noDebugSymbols):
-  switch("debugger", "off")
-elif not defined(debugSymbols) and not defined(library) and
+when not defined(fullDebugSymbols) and not defined(library) and
     not defined(merendaBuildingNimkit) and not compileOption("noMain"):
   # Keep native line information for stack traces.
   for key in ["clang.options.debug", "clang.cpp.options.debug"]:
@@ -102,9 +98,10 @@ proc localAppTask(action: string) =
   when defined(skipBuild):
     flags.add " --skip-build"
   when defined(debugSymbols):
-    flags.add " --debug-symbols"
-  elif defined(noDebugSymbols):
-    flags.add " --no-debug-symbols"
+    when defined(fullDebugSymbols):
+      flags.add " --full-debug-symbols"
+    else:
+      flags.add " --debug-symbols"
   exec(
     quoteShell(getCurrentCompilerExe()) &
       " r --skipParentCfg --hints:off --nimcache:deps/.nimcache/local-apps" &

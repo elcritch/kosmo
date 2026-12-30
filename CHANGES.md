@@ -9,9 +9,9 @@
   bar is inside the window, as on Linux and Windows.
 - FreeBSD releases have a separate debug symbols download, as on the other
   platforms, which makes the app download smaller.
-- Local builds and installs include compact symbols for backtraces by default.
-  Use `-d:debugSymbols` for full debugger information or `-d:noDebugSymbols`
-  to omit symbols.
+- Local builds and installs omit debug symbols by default. Pass
+  `-d:debugSymbols` for compact symbols with source locations or add
+  `-d:fullDebugSymbols` for detailed local variables and types.
 
 ## 1.3.0
 

@@ -12,7 +12,7 @@ when defined(macosx) or defined(linux):
         ("macosx", "clang", "-gline-tables-only", "-Wl,-dead_strip"),
         ("linux", "gcc", "-g1", "-Wl,--gc-sections"),
       ]:
-        for mode in ["default", "debugSymbols", "noDebugSymbols"]:
+        for mode in ["default", "compact", "full", "detailOnly"]:
           let cache = root / osName / mode
           var args = @[
             "nim",
@@ -23,8 +23,10 @@ when defined(macosx) or defined(linux):
             "--cc:" & compiler,
             "--nimcache:" & cache,
           ]
-          if mode != "default":
-            args.add "-d:" & mode
+          if mode in ["compact", "full"]:
+            args.add "-d:debugSymbols"
+          if mode in ["full", "detailOnly"]:
+            args.add "-d:fullDebugSymbols"
           args.add "packaging/install_local.nim"
           let (output, exitCode) =
             execCmdEx(quoteShellCommand(args), workingDir = repoRoot)
@@ -34,11 +36,11 @@ when defined(macosx) or defined(linux):
           require plan["compile"].len > 0
           let command = plan["compile"][^1][1].getStr().parseCmdLine()
           let linkCommand = plan["linkcmd"].getStr().parseCmdLine()
-          check (debugFlag in command) == (mode == "default")
-          check (linkerFlag in linkCommand) == (mode == "default")
-          if mode != "default":
-            check ("-g" in command or "-g3" in command) == (mode == "debugSymbols")
-          if osName == "linux" and mode == "default":
+          check (debugFlag in command) == (mode == "compact")
+          check ("-g" in command or "-g3" in command) == (mode in ["compact", "full"])
+          if mode in ["compact", "full"]:
+            check (linkerFlag in linkCommand) == (mode == "compact")
+          if osName == "linux" and mode == "compact":
             check "-ffunction-sections" in command
             check "-fdata-sections" in command
             check "-Wl,--compress-debug-sections=zlib" in linkCommand

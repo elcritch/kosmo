@@ -156,14 +156,14 @@ type DebugSymbols = enum
   compactSymbols
 
 const debugSymbolFlags: array[DebugSymbols, string] =
-  ["--no-debug-symbols", "--debug-symbols", ""]
+  ["", "--full-debug-symbols", "--debug-symbols"]
 
-proc build(buildDir: string, forRelease = false, debugSymbols = compactSymbols) =
+proc build(buildDir: string, forRelease = false, debugSymbols = noSymbols) =
   echo "Building ", app.name
   when defined(macosx):
     if not forRelease:
       var args = @["packaging/macos/install-local.sh", "build", "--nimkit-dynlib"]
-      if debugSymbols != compactSymbols:
+      if debugSymbols != noSymbols:
         args.add debugSymbolFlags[debugSymbols]
       run("bash", args)
       return
@@ -217,11 +217,11 @@ proc build(buildDir: string, forRelease = false, debugSymbols = compactSymbols) 
     case debugSymbols
     of noSymbols:
       # The linker also drops debug information from the C libraries it adds.
-      flags.add ["-d:noDebugSymbols", "--passL:-Wl,--strip-debug"]
+      flags.add ["--debugger:off", "--passL:-Wl,--strip-debug"]
     of fullSymbols:
-      flags.add ["--debugger:native", "-d:debugSymbols"]
+      flags.add ["-d:debugSymbols", "-d:fullDebugSymbols"]
     of compactSymbols:
-      flags.add "--debugger:native"
+      flags.add "-d:debugSymbols"
   flags.add ["--nimcache:" & cacheDir, "--out:" & binary]
   var library: string
   let builtLibrary = nimkitBuild / nimkitLibraryName
@@ -287,7 +287,7 @@ proc install(buildDir: string, debugSymbols: DebugSymbols) =
     if not dirExists(builtBundle):
       raise newException(IOError, "missing " & builtBundle & "; " & buildFirst)
     var args = @["packaging/macos/install-local.sh", "install"]
-    if debugSymbols != compactSymbols:
+    if debugSymbols != noSymbols:
       args.add debugSymbolFlags[debugSymbols]
     run("bash", args)
   elif defined(linux) or defined(bsd) or defined(windows):
@@ -451,12 +451,12 @@ when isMainModule:
     quit(QuitSuccess)
   const usage =
     "Usage: install_local build|install [--skip-atlas] " &
-    "[--debug-symbols|--no-debug-symbols] [--skip-build (install only)]"
+    "[--debug-symbols|--full-debug-symbols] [--skip-build (install only)]"
   if paramCount() < 1 or paramStr(1) notin ["build", "install"]:
     quit(usage, QuitFailure)
   let action = paramStr(1)
   var skipAtlas, skipBuild: bool
-  var debugSymbols = compactSymbols
+  var debugSymbols = noSymbols
   for index in 2 .. paramCount():
     case paramStr(index)
     of "--skip-atlas":
@@ -465,9 +465,10 @@ when isMainModule:
       if action != "install":
         quit(usage, QuitFailure)
       skipBuild = true
-    of "--debug-symbols", "--no-debug-symbols":
-      let mode = (if paramStr(index) == "--debug-symbols": fullSymbols else: noSymbols)
-      if debugSymbols notin {compactSymbols, mode}:
+    of "--debug-symbols", "--full-debug-symbols":
+      let mode =
+        (if paramStr(index) == "--full-debug-symbols": fullSymbols else: compactSymbols)
+      if debugSymbols notin {noSymbols, mode}:
         quit(usage, QuitFailure)
       debugSymbols = mode
     else:

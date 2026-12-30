@@ -59,8 +59,9 @@ build_bundle() (
   # Keep C objects for this deployment target separate from general builds.
   local flags=(--nimcache:deps/.nimcache/kosmo-local/)
   case "$debug_symbols" in
-    full) flags+=(-d:debugSymbols) ;;
-    none) flags+=(-d:noDebugSymbols) ;;
+    full) flags+=(-d:debugSymbols -d:fullDebugSymbols) ;;
+    compact) flags+=(-d:debugSymbols) ;;
+    none) flags+=(--debugger:off) ;;
   esac
   if [[ "$nimkit_dynlib" == 1 ]]; then
     local frameworks="$app_path/Contents/Frameworks"
@@ -118,17 +119,17 @@ build_bundle() (
 action=""
 skip_atlas=0
 nimkit_dynlib=0
-debug_symbols=compact
+debug_symbols=none
 for arg in "$@"; do
   case "$arg" in
     --skip-atlas) skip_atlas=1 ;;
     --nimkit-dynlib) nimkit_dynlib=1 ;;
-    --debug-symbols|--no-debug-symbols)
-      mode=full
-      if [[ "$arg" == --no-debug-symbols ]]; then
-        mode=none
+    --debug-symbols|--full-debug-symbols)
+      mode=compact
+      if [[ "$arg" == --full-debug-symbols ]]; then
+        mode=full
       fi
-      if [[ "$debug_symbols" != compact && "$debug_symbols" != "$mode" ]]; then
+      if [[ "$debug_symbols" != none && "$debug_symbols" != "$mode" ]]; then
         echo 'install-local.sh: choose only one debug-symbol option' >&2
         exit 1
       fi
@@ -142,7 +143,7 @@ for arg in "$@"; do
       action="$arg"
       ;;
     *)
-      echo 'Usage: install-local.sh [build|install] [--skip-atlas] [--debug-symbols|--no-debug-symbols]' >&2
+      echo 'Usage: install-local.sh [build|install] [--skip-atlas] [--debug-symbols|--full-debug-symbols]' >&2
       exit 1
       ;;
   esac
