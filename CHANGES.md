@@ -10,6 +10,8 @@
 - Removing a worktree is no longer refused because an open folder's name starts
   with the worktree's name.
 - Agent tabs show a spinner while one of their chats works.
+- A chat whose turn ended keeps its spinner while background tasks or subagents
+  still run. **Stop** becomes **Stop Background**, with **Send** beside it.
 - The file tree shows a spinner beside the branch menu while a Git operation,
   such as a branch switch or pull, runs.
 - Mermaid and SVG zoom buttons keep their labels in every theme.

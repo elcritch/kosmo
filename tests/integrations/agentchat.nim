@@ -5,6 +5,8 @@ import
   ]
 when defined(posix):
   from std/posix import kill, Pid, errno, ESRCH
+from std/unicode import add
+import figdraw
 import sigils/threads
 import merenda/nimkit
 import kosmo
@@ -1093,8 +1095,38 @@ suite "Kosmo live chat":
           not panel.sending
       )
       require panel.backgroundWork == "Background tasks running"
+      # The chat still looks busy, and Send stays available beside it.
+      check panel.sendButton.title == "Stop Background"
+      check panel.sendButton.enabled
+      check "Background tasks running" in panel.sendButton.toolTip
+      check panel.workingIndicator.animating
+      check panel.isWorking()
+      check panel.queueButton.title == "Send"
+      check not panel.queueButton.isHidden and not panel.queueButton.enabled
+      check panel.steerButton.isHidden
+      # A subagent's hooks must not turn this into a turn that can't be stopped.
+      discard panel.handleHookEvent(
+        AgentHookEvent(
+          provider: apClaude,
+          name: "PreToolUse",
+          toolName: "Bash",
+          sessionId: panel.session.id,
+          cwd: project,
+        )
+      )
+      check panel.sendButton.title == "Stop Background" and panel.sendButton.enabled
+      check panel.queueButton.title == "Queue"
+      discard panel.handleHookEvent(
+        AgentHookEvent(
+          provider: apClaude, name: "Stop", sessionId: panel.session.id, cwd: project
+        )
+      )
       panel.composer.stringValue = "again"
-      require panel.sendMessage()
+      check panel.queueButton.title == "Send" and panel.queueButton.enabled
+      require panel.queueButton.sendAction()
+      check panel.sending
+      check panel.sendButton.title == "Stop"
+      check panel.pendingTable.isHidden
       require panel.waitUntil(
         proc(): bool =
           not panel.sending
@@ -1107,6 +1139,75 @@ suite "Kosmo live chat":
         proc(): bool =
           panel.backgroundWork.len == 0
       )
+      check panel.sendButton.title == "Send"
+      check not panel.workingIndicator.animating
+      check panel.queueButton.isHidden
+      writeFile(project / "agent-finish", "")
+
+  test "Stop Background ends what a finished turn left running":
+    for (provider, prompt) in [
+      (apClaude, "spawn Claude helper"), (apCodex, "spawn helper")
+    ]:
+      withLocalClients:
+        panel.startNewChat(provider)
+        panel.composer.stringValue = prompt
+        require panel.sendMessage()
+        require panel.waitUntil(
+          proc(): bool =
+            not panel.sending
+        )
+        check panel.sendButton.title == "Stop Background"
+        let
+          id = panel.session.id
+          pid = parseFile(project / "request.json")["pid"].getInt()
+        require panel.sendButton.sendAction()
+        check panel.backgroundWork.len == 0
+        check panel.sendButton.title == "Send"
+        check panel.queueButton.isHidden
+        check not panel.workingIndicator.animating
+        check not panel.isWorking()
+        check panel.composerLabel.text == "Background work stopped"
+        check panel.session.id == id
+        when defined(posix):
+          require panel.waitUntil(
+            proc(): bool =
+              posix.kill(Pid(pid), 0) != 0
+          )
+
+  test "Stop Background fits beside its spinner in every theme":
+    withLocalClients:
+      let host = newView(frame = rect(0, 0, 960, 560))
+      host.addSubview(panel)
+      panel.startNewChat(apClaude)
+      panel.composer.stringValue = "spawn Claude helper"
+      require panel.sendMessage()
+      require panel.waitUntil(
+        proc(): bool =
+          not panel.sending
+      )
+      let button = panel.sendButton
+      for theme in SettingsTheme:
+        checkpoint theme.themeIdentifier()
+        host.appearance = initAppearance(initThemeByName(theme.themeIdentifier()))
+        for width in [960.0'f32, 520.0'f32]:
+          panel.frame = rect(0, 0, width, 560)
+          button.superview().needsLayout = true
+          host.layoutSubtreeIfNeeded()
+          check button.frame().size.width >= button.fittingSize().width
+          let send = panel.queueButton
+          check send.frame().size.width >= send.fittingSize().width
+          check send.frame().maxX < button.frame().minX
+          var titles = 0
+          for node in buildRenders(button)[DefaultDrawLevel].nodes:
+            if node.kind == nkText:
+              var title = ""
+              for index in 0 ..< node.textLayout.glyphCount():
+                title.add node.textLayout.displayRune(index)
+              check cmpIgnoreCase(title, "Stop Background") == 0
+              let text = node.textLayout.bounding
+              check panel.workingIndicator.frame().maxX <= node.screenBox.x + text.x
+              inc titles
+          check titles > 0
       writeFile(project / "agent-finish", "")
 
   test "Claude reuses a streaming client after success and relaunches in another cwd":

@@ -460,6 +460,14 @@ func canControl(panel: KosmoAgentPanel): bool =
     not (not live.isNil and live.stopping) and
     (panel.sending or panel.externalTurnId.len > 0)
 
+func onlyBackground(panel: KosmoAgentPanel): bool =
+  ## Whether the displayed chat's turn ended but its client still works, such as
+  ## on Claude Code's background tasks. Claude may also continue the chat by
+  ## itself then. That turn can't be stopped on its own, unlike one of Codex's.
+  let live = panel.live
+  not panel.closed and not live.isNil and live.background and not live.running and
+    not (panel.busy() and panel.canControl())
+
 proc pinChat(panel: KosmoAgentPanel) =
   if panel.query.selected.id.len == 0:
     if panel.session.id.len == 0:
@@ -786,25 +794,47 @@ proc syncSubmission(panel: KosmoAgentPanel) =
   panel.steerButton.enabled = enabled
   panel.steerButton.toolTip =
     "Steer · " & SendShortcut & "   Queue · " & QueueShortcut
+  let
+    background = panel.onlyBackground()
+    title = (
+      if background: "Stop Background"
+      elif busy: "Stop"
+      elif editing: "Save"
+      else: "Send"
+    )
+  # Background work takes over the main button, so messages go through this one.
   panel.queueButton.hidden =
-    canSteer or (not busy and (editing or panel.pending.prompts.len == 0))
-  panel.queueButton.title = (if editing: "Save" else: "Queue")
+    not background and
+    (canSteer or (not busy and (editing or panel.pending.prompts.len == 0)))
+  panel.queueButton.title =
+    (if editing: "Save" elif background and not busy: "Send" else: "Queue")
   panel.queueButton.enabled = panel.canSend(queue = not editing)
   panel.queueButton.toolTip = (
     if editing: "Save pending prompt · " & SendShortcut
+    elif background and not busy:
+      "Send · " & SendShortcut & "   New line · " & NewlineShortcut
     else: "Queue for the next turn · " & QueueShortcut
   )
-  panel.sendButton.title = (if busy: "Stop" elif editing: "Save" else: "Send")
-  panel.sendButton.enabled = (if busy: available else: enabled)
+  if panel.sendButton.title != title:
+    # The buttons' widths depend on what they offer.
+    panel.sendButton.title = title
+    panel.composer.superview().needsLayout = true
+  panel.sendButton.enabled = (
+    if background: panel.client.isOpen() and not panel.switchingChat
+    elif busy: available
+    else: enabled
+  )
   panel.sendButton.toolTip = (
-    if not busy:
+    if background:
+      "End this chat's background work · " & panel.backgroundWork
+    elif not busy:
       panel.sendButton.title & " · " & SendShortcut & "   New line · " &
         NewlineShortcut
     elif available or (panel.sending and panel.live.stopping):
     "Interrupt the current turn"
     else: guidance
   )
-  if busy:
+  if busy and not background:
     let detail = panel.sessionStatus().detail
     if detail.len > 0:
       panel.sendButton.toolTip = panel.sendButton.toolTip & " · " & detail
@@ -901,7 +931,9 @@ proc composerStatus(panel: KosmoAgentPanel): string =
     elif panel.sessionStatus().activity == caWaiting: caWaiting.activityTitle()
     elif not panel.busy() and panel.liveStatus.len == 0 and not panel.live.isNil and
       panel.live.background:
-      panel.live.backgroundWork & "…"
+      if panel.live.approvals.len > 0: "Waiting for approval"
+      else:
+        panel.live.backgroundWork & "…"
     elif not panel.busy(): panel.liveStatus
     else: panel.progressText()
   )
@@ -915,7 +947,14 @@ proc syncActivity(panel: KosmoAgentPanel) =
   let
     now = getTime()
     status = panel.sessionStatus()
-    working = not panel.closed and status.activity == caWorking
+    # Background work goes on after the turn, unless it waits for an answer.
+    working =
+      not panel.closed and (
+        status.activity == caWorking or (
+          panel.onlyBackground() and status.activity != caWaiting and
+          panel.live.approvals.len == 0
+        )
+      )
     indicator = panel.workingIndicator
   if indicator.animating != working:
     panel.composer.superview().needsLayout = true
@@ -926,8 +965,7 @@ proc syncActivity(panel: KosmoAgentPanel) =
       let activity = panel.statuses.getOrDefault(entry.key).activity
       let chat = panel.chatFor(entry.key)
       let active = (
-        if entry.key == panel.session.key:
-          working or (not chat.isNil and chat.background)
+        if entry.key == panel.session.key: working
         elif not chat.isNil and (chat.running or chat.background):
           activity != caWaiting
         elif activity == caUnknown:
@@ -2349,10 +2387,21 @@ protocol ChatComposerLayout of ViewLayoutProtocol:
       composerWidth = max(0.0'f32, bounds.size.width - 2 * inset)
       right = bounds.size.width - inset
       rowY = bounds.size.height - 38
-      sendWidth =
-        min((if panel.busy(): 94.0'f32 else: 74.0'f32), composerWidth * 0.30'f32)
+      background = panel.onlyBackground()
+      sendWidth = (
+        if background:
+          # Themes differ in font and padding. Leave the spinner room as well.
+          min(panel.sendButton.fittingSize().width + 26, composerWidth * 0.52'f32)
+        else:
+          min((if panel.busy(): 94.0'f32 else: 74.0'f32), composerWidth * 0.30'f32)
+      )
       followWidth = (
         if not panel.steerButton.isHidden: min(96.0'f32, composerWidth * 0.32'f32)
+        elif background:
+          min(
+            max(74.0'f32, panel.queueButton.fittingSize().width),
+            composerWidth * 0.30'f32,
+          )
         elif not panel.queueButton.isHidden: sendWidth
         else: 0.0'f32
       )
@@ -3186,8 +3235,19 @@ proc endBackgroundWork(panel: KosmoAgentPanel, chat: LiveChat) =
   ## commands it still runs.
   if chat.running or not chat.background:
     return
-  let visible = chat.visible
+  let
+    visible = chat.visible
+    key = chat.session.key
   panel.closeChat(chat)
+  # The client can end without reporting it, even in a turn it began by itself.
+  panel.statuses.del(key)
+  if visible:
+    if panel.session.activeTurn.isSome:
+      panel.endedTurns[key] = panel.session.activeTurn.get()
+      panel.hideEndedTurn()
+    panel.liveStatus = "Background work stopped"
+  elif panel.sessions.anyIt(it.key == key and it.working):
+    panel.endedTurns[key] = ""
   panel.syncActivity()
   if visible:
     panel.syncControls()
@@ -3592,7 +3652,8 @@ proc newKosmoAgentPanel*(
   result.queueButton.target = newActionTarget(result.queueButton.action, result) do(
     panel: KosmoAgentPanel, sender: DynamicAgent
   ):
-    discard panel.sendMessage(queue = true)
+    # Beside "Stop Background" this button sends rather than queues.
+    discard panel.sendMessage(queue = panel.busy() or not panel.onlyBackground())
   result.steerButton.accessibilityIdentifier = "kosmo.agent.steer"
   result.steerButton.action = actionSelector(sig"kosmo.steerPrompt")
   result.steerButton.target = newActionTarget(result.steerButton.action, result) do(
@@ -3649,7 +3710,9 @@ proc newKosmoAgentPanel*(
     sender: DynamicAgent
   ):
     if not weakPanel.isNil:
-      if weakPanel{}.busy():
+      if weakPanel{}.onlyBackground():
+        weakPanel{}.endBackgroundWork(weakPanel{}.live)
+      elif weakPanel{}.busy():
         weakPanel{}.stopChat()
       else:
         discard weakPanel{}.sendMessage()

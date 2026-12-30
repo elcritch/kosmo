@@ -187,7 +187,7 @@ the displayed chat.
   again and resumes the chat. Queued prompts stay paused until you click
   **Resume**. The command is unavailable for a turn running in another client.
 - **End Background Work** ends subagents and commands left over from a
-  finished turn.
+  finished turn, like **Stop Background** beside the message box.
 - **Change Working Directory…** is described
   [above](#choosing-a-working-directory).
 - **Continue in Terminal**, **Copy Resume Command** and **Show Transcript**
@@ -238,8 +238,11 @@ only allows queuing, the button shows **Queue**.
   box, such as `1 subagent working…`. With the same launch settings, a
   follow-up reuses the client and keeps tracking the subagents it started.
   For SSH chats, update `kosmo-remote` on the host as well.
-  Choose **End Background Work** from the chat's menu in the history to
-  end the client early.
+  Meanwhile **Stop** becomes **Stop Background** and its spinner keeps going.
+  Click it to end that work early, along with the chat's client. Your next
+  message resumes the chat. **Send** moves beside it, so you can write to the
+  agent without stopping anything. **End Background Work** in the chat's menu
+  in the history does the same as **Stop Background**.
 
 For chats started elsewhere, Kosmo can steer or stop a Codex turn when
 the shared local server owns it and Kosmo knows its turn ID. If it is
