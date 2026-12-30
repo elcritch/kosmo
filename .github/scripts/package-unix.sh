@@ -25,16 +25,15 @@ for file in "${binaries[@]}"; do
 done
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-if [[ $1 == linux ]]; then
-  # shellcheck source=.github/scripts/split-debug-symbols.sh
-  source .github/scripts/split-debug-symbols.sh
-  split_debug_symbols "" "$scratch/symbols" "$stage"/kosmo
-  tar -czf "dist/$package-symbols.tar.gz" -C "$scratch/symbols" \
-    kosmo.debug
-else
-  readelf --sections "$stage/kosmo" |
-    awk '/\.debug_info/ { found = 1 } END { exit !found }'
+binutils=""
+if [[ $1 == freebsd ]]; then
+  # The base system has no objdump. Use both tools from the binutils package.
+  binutils=/usr/local/bin/
 fi
+# shellcheck source=.github/scripts/split-debug-symbols.sh
+source .github/scripts/split-debug-symbols.sh
+split_debug_symbols "$binutils" "$scratch/symbols" "$stage/kosmo"
+tar -czf "dist/$package-symbols.tar.gz" -C "$scratch/symbols" kosmo.debug
 nm "$stage/kosmo" |
   awk '$NF == "backtrace_create_state" { found = 1 } END { exit !found }'
 tar -czf "$archive" -C "$stage" \

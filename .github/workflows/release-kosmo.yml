@@ -207,11 +207,13 @@ jobs:
         shell: freebsd {0}
         run: bash .github/scripts/package-unix.sh freebsd amd64
 
-      - name: Upload FreeBSD binary
+      - name: Upload FreeBSD apps and symbols
         uses: actions/upload-artifact@v4
         with:
           name: kosmo-freebsd-amd64
-          path: dist/kosmo-freebsd-amd64.tar.gz
+          path: |
+            dist/kosmo-freebsd-amd64.tar.gz
+            dist/kosmo-freebsd-amd64-symbols.tar.gz
           if-no-files-found: error
 
   macos:
@@ -550,7 +552,7 @@ jobs:
         run: |
           sha256sum \
             kosmo-linux-{amd64,arm64}{,-symbols}.tar.gz \
-            kosmo-freebsd-amd64.tar.gz \
+            kosmo-freebsd-amd64{,-symbols}.tar.gz \
             kosmo-macos-{amd64,arm64}{,-symbols}.zip \
             > SHA256SUMS.txt
 
@@ -562,7 +564,7 @@ jobs:
         run: |
           gh release upload "$RELEASE_TAG" \
             dist/kosmo-linux-{amd64,arm64}{,-symbols}.tar.gz \
-            dist/kosmo-freebsd-amd64.tar.gz \
+            dist/kosmo-freebsd-amd64{,-symbols}.tar.gz \
             dist/kosmo-macos-{amd64,arm64}{,-symbols}.zip \
             dist/SHA256SUMS.txt \
             --clobber

@@ -141,6 +141,15 @@ Write-Output ('Installed ' + $link)
       ],
     )
 
+when defined(linux) or defined(bsd) or defined(windows):
+  proc splitDebugSymbols(binary: string) =
+    ## Move debug information to a `.debug` file beside `binary`, which debuggers
+    ## find through the link left in it. Releases are split when packaged.
+    let symbols = binary & ".debug"
+    run("objcopy", ["--only-keep-debug", binary, symbols])
+    run("objcopy", ["--strip-debug", "--add-gnu-debuglink=" & symbols, binary])
+    echo "Debug symbols are in ", symbols
+
 proc build(buildDir: string, forRelease = false) =
   echo "Building ", app.name
   when defined(macosx):
@@ -239,6 +248,8 @@ proc build(buildDir: string, forRelease = false) =
     copyFile("deps/harfnim/LICENSE", docs / "text-library-licenses" / "harfnim.txt")
     let builtBinary = buildDir / binary.extractFilename
     moveFile(binary, builtBinary)
+    if not forRelease:
+      splitDebugSymbols(builtBinary)
     if library.len > 0 and not forRelease:
       writeFile(buildDir / "nimkit-library.txt", library.extractFilename & "\n")
     echo "Built ", builtBinary

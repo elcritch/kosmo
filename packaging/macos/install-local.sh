@@ -12,6 +12,7 @@ cd "$repo_root"
 
 build_root="$repo_root/build/kosmo"
 built_app="$build_root/Kosmo.app"
+built_symbols="$build_root/kosmo.dSYM"
 
 require_commands() {
   for required_command in "$@"; do
@@ -77,10 +78,12 @@ build_bundle() (
     -d:KosmoGitHashOverride="$revision" \
     --out:"$app_path/Contents/MacOS/kosmo" \
     src/kosmo.nim
-  xcrun dsymutil "$app_path/Contents/MacOS/kosmo" \
-    -o "$app_path/Contents/MacOS/kosmo.dSYM"
+  # Nim writes the debug symbols beside the executable. Keep them out of the app.
+  local symbols="$staged_build/kosmo.dSYM"
+  mv "$app_path/Contents/MacOS/kosmo.dSYM" "$symbols"
+  xcrun strip -S "$app_path/Contents/MacOS/kosmo"
   binary_uuid="$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/kosmo" | awk '{ print $2 }')"
-  dsym_uuid="$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/kosmo.dSYM" | awk '{ print $2 }')"
+  dsym_uuid="$(xcrun dwarfdump --uuid "$symbols" | awk '{ print $2 }')"
   if [[ -z "$binary_uuid" || "$binary_uuid" != "$dsym_uuid" ]]; then
     echo 'install-local.sh: Kosmo binary and dSYM UUIDs do not match' >&2
     exit 1
@@ -94,9 +97,11 @@ build_bundle() (
   codesign --verify --deep --strict "$app_path"
   "$app_path/Contents/MacOS/kosmo" --help >/dev/null
 
-  rm -rf "$built_app"
+  rm -rf "$built_app" "$built_symbols"
   mv "$app_path" "$built_app"
+  mv "$symbols" "$built_symbols"
   echo "install-local.sh: built $built_app"
+  echo "install-local.sh: debug symbols are in $built_symbols"
 )
 
 action=""

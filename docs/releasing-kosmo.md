@@ -100,13 +100,16 @@ as the app archive. It contains the debug information for Kosmo. Both downloads 
 
 - On macOS, use `target symbols add /path/to/kosmo.dSYM` in LLDB after loading
   the app or attaching to it. Each dSYM matches its binary by UUID.
-- On Linux and Windows, extract the `.debug` files next to their executables.
+- On Linux, FreeBSD and Windows, extract the `.debug` files next to their executables.
   GDB finds them via the executable's GNU debug link. The Windows builds use
   MinGW DWARF symbols.
 
-Release stack traces may omit file and line information when the debug
-symbols are separate. FreeBSD keeps its existing embedded Kosmo debug
-information.
+Source builds also keep symbols out of the app. They leave `kosmo.dSYM` or a
+`.debug` file in `build/kosmo/`, which `nim install_kosmo` doesn't install.
+
+Stack traces may omit file and line information when the debug symbols are
+separate. On Linux and FreeBSD, the `.debug` file next to the executable
+restores it.
 
 ## Installing and updating
 
