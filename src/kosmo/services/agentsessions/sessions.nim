@@ -6,6 +6,8 @@ export claudecode, codex, commands, hooks
 type
   SessionQuery* = object
     project*, claudeDirectory*, codexDirectory*: string
+    claudeProject*: string
+      ## `project` with links resolved, so matching events needs no disk access.
     workingClaude*: string
     liveChats*: seq[AgentKey] ## Chats whose turns run in this app's runners.
     filter*: AgentFilter
@@ -67,11 +69,11 @@ func matches*(query: SessionQuery, event: AgentHookEvent): bool =
     return
   case event.provider
   of apClaude:
+    let slug = claudeProjectSlug(query.claudeProject)
     if event.transcriptPath.len > 0:
       return
-        event.transcriptPath.parentDir() ==
-        claudeProjectDirectory(query.project, query.claudeDirectory)
+        event.transcriptPath.parentDir() == query.claudeDirectory / "projects" / slug
     event.cwd.len > 0 and
-      claudeProjectSlug(event.cwd) == claudeProjectSlug(query.project)
+      claudeProjectSlug(event.cwd) in [slug, claudeProjectSlug(query.project)]
   of apCodex:
     event.cwd.len > 0 and normalizedPath(event.cwd) == query.project

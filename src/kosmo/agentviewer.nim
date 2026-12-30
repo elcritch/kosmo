@@ -3533,6 +3533,9 @@ proc newKosmoAgentPanel*(
     menuDirty: true,
     query: SessionQuery(
       project: projectPath,
+      claudeProject:
+        (if remote.host.len > 0: projectPath
+        else: claudeProjectPath(projectPath)),
       limit: AgentSessionListLimit,
       claudeDirectory: configDirectory,
       codexDirectory: codexDirectory,

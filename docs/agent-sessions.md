@@ -381,7 +381,8 @@ can exceed the comparison limits.
 ## Local history
 
 - Claude Code stores project transcripts in `$CLAUDE_CONFIG_DIR/projects`
-  (default `~/.claude/projects`).
+  (default `~/.claude/projects`), named after the project's path with symlinks
+  resolved. Kosmo finds them through a symlinked path too.
 - Codex stores dated rollouts under `$CODEX_HOME/sessions` (default
   `~/.codex/sessions`). Kosmo matches the starting directory and workspace
   roots, including paths reached through symlinks. A chat can also show up

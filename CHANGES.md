@@ -10,6 +10,7 @@
   with the worktree's name.
 - In Git Diff, choose **fork point** to compare from where a branch left `main`,
   `master`, or `devel`. **Tip** is now `~0` and `^` is now `~1`.
+- Claude Code chats are listed again for a project opened through a symlink.
 - Agent tabs show a spinner while one of their chats works.
 - A chat whose turn ended keeps its spinner while background tasks or subagents
   still run. **Stop** becomes **Stop Background**, with **Send** beside it.
