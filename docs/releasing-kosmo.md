@@ -96,7 +96,10 @@ retries on Intel.
 ## Debug symbols
 
 Download the `-symbols` archive for the same release, platform and architecture
-as the app archive. It contains the debug information for Kosmo. Both downloads are listed in `SHA256SUMS.txt`.
+as the app archive. Both downloads are listed in `SHA256SUMS.txt`. The symbols
+are compact: they give source files and line numbers for stack traces and
+debuggers, without local variables and types. For those, make a local build with
+`-d:debugSymbols -d:fullDebugSymbols`.
 
 - On macOS, use `target symbols add /path/to/kosmo.dSYM` in LLDB after loading
   the app or attaching to it. Each dSYM matches its binary by UUID.
