@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.3.1
 
 - Reopen one of your last ten projects from **File → Open Recent Project**.
 - Submenus, such as **Window → Focus Panel**, are no longer hidden when the menu
