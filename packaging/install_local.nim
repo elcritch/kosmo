@@ -150,11 +150,14 @@ when defined(linux) or defined(bsd) or defined(windows):
     run("objcopy", ["--strip-debug", "--add-gnu-debuglink=" & symbols, binary])
     echo "Debug symbols are in ", symbols
 
-proc build(buildDir: string, forRelease = false) =
+proc build(buildDir: string, forRelease = false, debugSymbols = false) =
   echo "Building ", app.name
   when defined(macosx):
     if not forRelease:
-      run("bash", ["packaging/macos/install-local.sh", "build", "--nimkit-dynlib"])
+      var args = @["packaging/macos/install-local.sh", "build", "--nimkit-dynlib"]
+      if debugSymbols:
+        args.add "--debug-symbols"
+      run("bash", args)
       return
 
   createDir(buildDir)
@@ -202,6 +205,9 @@ proc build(buildDir: string, forRelease = false) =
       # MinGW's C++ linker can switch back to a dynamic pthread runtime after
       # -static-libstdc++. Keep all compiler runtimes static for release builds.
       flags.add "--passL:-static"
+  elif not debugSymbols:
+    # The linker also drops debug information from the C libraries it adds.
+    flags.add ["--debugger:off", "--passL:-Wl,--strip-debug"]
   flags.add ["--nimcache:" & cacheDir, "--out:" & binary]
   var library: string
   let builtLibrary = nimkitBuild / nimkitLibraryName
@@ -248,8 +254,11 @@ proc build(buildDir: string, forRelease = false) =
     copyFile("deps/harfnim/LICENSE", docs / "text-library-licenses" / "harfnim.txt")
     let builtBinary = buildDir / binary.extractFilename
     moveFile(binary, builtBinary)
-    if not forRelease:
+    if debugSymbols:
       splitDebugSymbols(builtBinary)
+    elif not forRelease:
+      # Symbols from an earlier build don't match this executable.
+      removeFile(builtBinary & ".debug")
     if library.len > 0 and not forRelease:
       writeFile(buildDir / "nimkit-library.txt", library.extractFilename & "\n")
     echo "Built ", builtBinary
@@ -293,7 +302,9 @@ proc install(buildDir: string, debugSymbols: bool) =
       symbols = binary & ".debug"
       installedSymbols = installed & ".debug"
     if debugSymbols and not fileExists(symbols):
-      raise newException(IOError, "missing " & symbols & "; " & buildFirst)
+      raise newException(
+        IOError, "missing " & symbols & "; run nim -d:debugSymbols build_kosmo first"
+      )
     let builtDocs = buildDir / "notices"
     let docs =
       installDirectory("KOSMO_DOC_DIR", installDataDirectory() / "doc" / app.command)
@@ -369,7 +380,7 @@ proc downloadNimkit(): bool =
   if not result:
     echo "No matching NimKit release library is available"
 
-proc buildKosmo(buildRoot: string, skipAtlas: bool) =
+proc buildKosmo(buildRoot: string, skipAtlas, debugSymbols: bool) =
   requireToolVersion("nim", "Nim Compiler Version ", [2, 4, 4])
   if not skipAtlas:
     installDependencies()
@@ -377,7 +388,7 @@ proc buildKosmo(buildRoot: string, skipAtlas: bool) =
   if needsNimkitBuild(nimkitBuild) and not downloadNimkit():
     echo "Building the NimKit shared library from source"
     run("nim", ["buildDynlib"])
-  build(buildRoot / app.command)
+  build(buildRoot / app.command, debugSymbols = debugSymbols)
 
 proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild, debugSymbols: bool) =
   # Hold the workspace lock while publishing or reading app artifacts.
@@ -412,7 +423,7 @@ proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild, debugSymbols:
       raiseOSError(osLastError(), lockPath)
 
   if not skipBuild:
-    buildKosmo(buildRoot, skipAtlas)
+    buildKosmo(buildRoot, skipAtlas, debugSymbols)
   if action == "install":
     install(buildRoot / app.command, debugSymbols)
 
@@ -421,8 +432,8 @@ when isMainModule:
     build(absolutePath("build/release"), forRelease = true)
     quit(QuitSuccess)
   const usage =
-    "Usage: install_local build|install [--skip-atlas] " &
-    "[--skip-build] [--debug-symbols] (the last two for install only)"
+    "Usage: install_local build|install [--skip-atlas] [--debug-symbols] " &
+    "[--skip-build (install only)]"
   if paramCount() < 1 or paramStr(1) notin ["build", "install"]:
     quit(usage, QuitFailure)
   let action = paramStr(1)
@@ -436,8 +447,6 @@ when isMainModule:
         quit(usage, QuitFailure)
       skipBuild = true
     of "--debug-symbols":
-      if action != "install":
-        quit(usage, QuitFailure)
       debugSymbols = true
     else:
       quit(usage, QuitFailure)

@@ -58,6 +58,11 @@ build_bundle() (
   echo "install-local.sh: building Kosmo.app $version ($revision)"
   # Keep C objects for this deployment target separate from general builds.
   local flags=(--nimcache:deps/.nimcache/kosmo-local/)
+  if [[ "$debug_symbols" == 1 ]]; then
+    flags+=(--debugger:native)
+  else
+    flags+=(--debugger:off)
+  fi
   if [[ "$nimkit_dynlib" == 1 ]]; then
     local frameworks="$app_path/Contents/Frameworks"
     mkdir -p "$frameworks"
@@ -75,7 +80,6 @@ build_bundle() (
     --passC:-mmacosx-version-min=13.0 \
     --passL:-mmacosx-version-min=13.0 \
     --opt:size \
-    --debugger:native \
     --lineTrace:off \
     --stackTrace:off \
     -d:nimStackTraceOverride \
@@ -84,15 +88,17 @@ build_bundle() (
     -d:KosmoGitHashOverride="$revision" \
     --out:"$app_path/Contents/MacOS/kosmo" \
     src/kosmo.nim
-  # Nim writes the debug symbols beside the executable. Keep them out of the app.
-  local symbols="$staged_build/kosmo.dSYM"
-  mv "$app_path/Contents/MacOS/kosmo.dSYM" "$symbols"
   xcrun strip -S "$app_path/Contents/MacOS/kosmo"
-  binary_uuid="$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/kosmo" | awk '{ print $2 }')"
-  dsym_uuid="$(xcrun dwarfdump --uuid "$symbols" | awk '{ print $2 }')"
-  if [[ -z "$binary_uuid" || "$binary_uuid" != "$dsym_uuid" ]]; then
-    echo 'install-local.sh: Kosmo binary and dSYM UUIDs do not match' >&2
-    exit 1
+  local symbols="$staged_build/kosmo.dSYM"
+  if [[ "$debug_symbols" == 1 ]]; then
+    # Nim writes the symbols beside the executable. Installing adds them back.
+    mv "$app_path/Contents/MacOS/kosmo.dSYM" "$symbols"
+    binary_uuid="$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/kosmo" | awk '{ print $2 }')"
+    dsym_uuid="$(xcrun dwarfdump --uuid "$symbols" | awk '{ print $2 }')"
+    if [[ -z "$binary_uuid" || "$binary_uuid" != "$dsym_uuid" ]]; then
+      echo 'install-local.sh: Kosmo binary and dSYM UUIDs do not match' >&2
+      exit 1
+    fi
   fi
   nm "$app_path/Contents/MacOS/kosmo" |
     awk '$NF == "_backtrace_create_state" { found = 1 } END { exit !found }'
@@ -103,9 +109,11 @@ build_bundle() (
 
   rm -rf "$built_app" "$built_symbols"
   mv "$app_path" "$built_app"
-  mv "$symbols" "$built_symbols"
   echo "install-local.sh: built $built_app"
-  echo "install-local.sh: debug symbols are in $built_symbols"
+  if [[ "$debug_symbols" == 1 ]]; then
+    mv "$symbols" "$built_symbols"
+    echo "install-local.sh: debug symbols are in $built_symbols"
+  fi
 )
 
 action=""
@@ -155,7 +163,7 @@ if [[ ! -d "$built_app" ]]; then
   exit 1
 fi
 if [[ "$debug_symbols" == 1 && ! -d "$built_symbols" ]]; then
-  echo "install-local.sh: missing $built_symbols; run nim build_kosmo first" >&2
+  echo "install-local.sh: missing $built_symbols; run nim -d:debugSymbols build_kosmo first" >&2
   exit 1
 fi
 install_dir="${KOSMO_INSTALL_DIR:-$HOME/Applications}"

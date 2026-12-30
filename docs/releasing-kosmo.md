@@ -104,9 +104,12 @@ as the app archive. It contains the debug information for Kosmo. Both downloads 
   GDB finds them via the executable's GNU debug link. The Windows builds use
   MinGW DWARF symbols.
 
-Source builds leave `kosmo.dSYM` or a `.debug` file in `build/kosmo/`. Run
-`nim -d:debugSymbols install_kosmo` to install it beside the executable. By
-default it isn't installed.
+`nim build_kosmo` and `nim install_kosmo` don't generate debug symbols. Add
+`-d:debugSymbols` to either one to get them:
+
+- `nim -d:debugSymbols build_kosmo` leaves `kosmo.dSYM` or a `.debug` file in
+  `build/kosmo/`.
+- `nim -d:debugSymbols install_kosmo` also installs it beside the executable.
 
 Without the symbols, Kosmo's own stack traces can be empty. They need
 `kosmo.dSYM` or the `.debug` file beside the executable. System crash reports
