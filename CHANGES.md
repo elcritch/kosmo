@@ -16,6 +16,9 @@
   still run. **Stop** becomes **Stop Background**, with **Send** beside it.
 - The file tree shows a spinner beside the branch menu while a Git operation,
   such as a branch switch or pull, runs.
+- `nim install_kosmo` and `nim build_kosmo` download Merenda's prebuilt NimKit
+  library instead of compiling it, unless Merenda has local changes or no
+  matching release.
 - Mermaid and SVG zoom buttons keep their labels in every theme.
 - The chat's usage meters no longer cut off "100%".
 
