@@ -4,6 +4,8 @@
 
 - Markdown previews and agent chats scroll more smoothly under CPU load with
   Merenda 0.40.7.
+- Right-click a project root in the file browser and choose **GitHub** to open its
+  issues and pull requests.
 
 ## 1.3.1
 

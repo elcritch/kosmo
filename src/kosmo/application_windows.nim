@@ -1897,6 +1897,9 @@ proc performFileTreeAction(
   if action == ftiaGitDiff:
     discard frontend.showGitDiff(path)
     return
+  if action == ftiaGitHub:
+    discard frontend.showGitHub(path)
+    return
   if action == ftiaAgentSessions:
     discard frontend.showAgentSessions(path)
     return

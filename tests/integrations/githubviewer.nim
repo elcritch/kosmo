@@ -4,6 +4,7 @@ import merenda/nimkit
 import merenda/nimkit/app/diagnostics
 import kosmo/services/git/processes
 import ../support/mainthreadpolling
+import ../kosmo/fixtures/ui
 import kosmo
 
 proc headingDisclosure(panel: KosmoGitHubPanel, title: string): Button =
@@ -701,6 +702,19 @@ suite "GitHub CLI document integration":
       check frontend.gitHubPanel == panel
       check frontend.documentTabs.selectedIdentifier == gitHubTabIdentifier(root)
       require panel.waitForGitHub()
+      check panel.snapshot.rootPath == root
+      check otherPanel.snapshot.rootPath == otherRoot
+      # A root's context menu opens its own repository, whichever tab is active.
+      for (projectRoot, expected) in [(otherRoot, otherPanel), (project, panel)]:
+        let
+          menu = frontend.fileTree.itemContextMenu(projectRoot)
+          opener = menu.menuItemForAction("kosmo.fileTree." & $ftiaGitHub)
+        require not opener.isNil
+        require opener.perform(frontend.window)
+        check frontend.gitHubPanel == expected
+        check frontend.documentTabs.selectedIdentifier ==
+          gitHubTabIdentifier(expected.snapshot.rootPath)
+        require expected.waitForGitHub()
       check panel.snapshot.rootPath == root
       check otherPanel.snapshot.rootPath == otherRoot
       let pr = panel.headingDisclosure("#9 pr open")
