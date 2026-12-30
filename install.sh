@@ -197,6 +197,12 @@ platform_archive="$(detect_release_archive)" || {
 platform="${platform_archive%%:*}"
 archive="${platform_archive#*:}"
 
+if [ "$platform" = windows ] && [ -z "$KOSMO_VERSION$KOSMO_RELEASE_BASE_URL" ]; then
+  echo "install.sh: Windows releases are paused. Build Kosmo from source, or set" >&2
+  echo "KOSMO_VERSION=v1.3.0 to install the last Windows release." >&2
+  exit 1
+fi
+
 case "$platform" in
   macos)
     KOSMO_INSTALL_DIR="${KOSMO_INSTALL_DIR:-$HOME/Applications}"

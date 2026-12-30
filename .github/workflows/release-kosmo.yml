@@ -387,6 +387,10 @@ jobs:
 
   build-windows:
     name: build (ubuntu-24.04, windows, amd64)
+    # Windows releases are paused until its known issues are fixed. Pull requests
+    # and manual runs still build it. Remove this condition to publish it again:
+    # verify-windows and publish-windows are skipped along with this job.
+    if: github.event_name != 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
