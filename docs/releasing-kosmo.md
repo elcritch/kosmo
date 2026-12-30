@@ -115,8 +115,17 @@ For an SSH host, run `sh install_remote.sh` to install just the helper in
 Run it again to upgrade the helper. See [SSH setup](agent-sessions.md#prepare-the-host).
 
 Kosmo checks GitHub for newer stable releases in the background when started
-from an installer-managed release. When an update is available, it asks whether
-to install it after Kosmo exits. The update uses the installer embedded in the
+from an installer-managed release. Turn this off with **Automatically check for
+updates** in Kosmo Settings → Updates. When an update is available, it offers:
+
+- **Install Now and Relaunch** quits Kosmo, after reviewing unsaved changes,
+  installs the release, and reopens the folders and files of each window.
+  Terminals and running chats close. If the installation fails, the previous
+  version reopens and reports it.
+- **Install on Exit** installs it after you quit Kosmo.
+- **Later** asks again the next time Kosmo starts.
+
+The update uses the installer embedded in the
 running release, downloads the chosen release archive and checksums, and verifies
 the SHA-256 checksum before installation. It preserves the installer-selected
 location. Source builds are not updated.
@@ -141,7 +150,13 @@ Run `nim build_kosmo` to build in `build/kosmo/` or `nim install_kosmo` to
 build and install for your user. Use `nim -d:skipAtlas build_kosmo` to reuse
 the current dependencies or `nim -d:skipBuild install_kosmo` to install a
 previous build. These tasks use Nim 2.4.4 or later, Atlas, the compiler sources,
-`nifler` and `nifmake`. Run `nim buildDynlib` after changing library build flags.
+`nifler` and `nifmake`.
+
+When the NimKit shared library is missing or older than Merenda's sources, these
+tasks download it from the Merenda release Atlas resolved. They compile it instead
+if Merenda has local changes, or if the download fails or doesn't match the Merenda
+commit and Nim version. Run `nim buildDynlib` to compile it yourself, for example
+after changing library build flags or another dependency such as FigDraw.
 
 On macOS, install the Xcode command line tools. On Linux or FreeBSD, install
 the development libraries for OpenSSL 3, your desktop and graphics driver. FreeBSD also

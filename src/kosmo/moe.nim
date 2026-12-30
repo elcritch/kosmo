@@ -511,6 +511,12 @@ proc applyMoeTheme*(
 proc `workingDirectory=`*(editor: KosmoEditor, path: string) =
   ## Set the directory used to resolve Moe's relative file commands.
   if not editor.isNil:
+    if not editor.editor.isNil:
+      # Names shown relative to the old directory would point into the new one.
+      for buffer in editor.editor.buffers:
+        let name = buffer.bufferName
+        if name.isSome and not name.get.isAbsolute:
+          buffer.shortenName("")
     editor.workingDirectory =
       if path.len > 0 and dirExists(path):
         absolutePath(path)
@@ -1434,6 +1440,33 @@ proc closeTab*(
   editor.matterSyntaxFallback.highlights.del(id.toMoeBufferId)
   editor.matterSyntaxFallback.snapshots.del(id.toMoeBufferId)
   KosmoTabCloseResult(closed: true)
+
+proc loadReplacementTab*(
+    editor: KosmoEditor, id: KosmoBufferId, path: string
+): Option[KosmoBufferId] =
+  ## Load the existing file at `path` in the background as a stand-in for `id`,
+  ## taking over its place in the tab order and its preview status. The caller
+  ## moves its panes to the returned buffer, then closes `id`.
+  if not fileExists(path) or not editor.validateFileOpen(path).loaded:
+    return
+  # Listing the tabs brings their order up to date.
+  discard editor.tabs()
+  let position = editor.tabOrder.find(id.toMoeBufferId)
+  if position < 0:
+    return
+  let loaded = editor.editor.loadOrCreateBuffer(path)
+  if pkgResults.isErr(loaded):
+    logMoeFailure("open file", path, loaded.error)
+    return
+  let
+    previous = id.toMoeBufferId
+    replacement = loaded.get.id
+  if replacement != previous and replacement notin editor.tabOrder:
+    editor.tabOrder.insert(replacement, position)
+    for temporary in editor.temporaryBufferIds.mvalues:
+      if temporary == previous:
+        temporary = replacement
+  some(replacement.toKosmoBufferId)
 
 proc markBufferSaved*(editor: KosmoEditor, id: KosmoBufferId) =
   ## Clear a buffer's unsaved marker without closing it or writing its file.
@@ -2385,6 +2418,14 @@ proc captureViewState*(editor: KosmoEditor): KosmoEditorViewState =
 func bufferId*(state: KosmoEditorViewState): Option[KosmoBufferId] =
   ## Return the buffer projected by a captured frontend view state.
   state.bufferId
+
+func movedTo*(state: KosmoEditorViewState, id: KosmoBufferId): KosmoEditorViewState =
+  ## Keep the cursor and viewport for another version of the same file. Its text
+  ## may differ, so drop the selection.
+  result = state
+  result.bufferId = some(id)
+  result.visualSelection = default(moeTypes.VisualSelection)
+  result.pointerSelection = default(moeTypes.PointerSelectionGesture)
 
 proc clampSelectionPosition(
     buffer: TextBuffer, position: moeTypes.BufferPosition, blockSelection: bool

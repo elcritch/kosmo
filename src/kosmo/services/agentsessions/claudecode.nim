@@ -22,11 +22,19 @@ proc claudeConfigDirectory*(): string =
   if result.len == 0:
     result = getHomeDir() / ".claude"
 
+proc claudeProjectPath*(path: string): string =
+  ## Resolve links in a project path, as Claude Code does before naming the
+  ## project's directory. A path that can't be resolved is returned unchanged.
+  try:
+    expandFilename(path)
+  except OSError:
+    path
+
 proc claudeProjectDirectory*(
     projectPath: string, configDirectory = claudeConfigDirectory()
 ): string =
   ## Return the directory holding the transcripts for `projectPath`.
-  configDirectory / "projects" / claudeProjectSlug(projectPath)
+  configDirectory / "projects" / claudeProjectSlug(claudeProjectPath(projectPath))
 
 const
   SdkEntrypoint = "\"entrypoint\":\"sdk-cli\""

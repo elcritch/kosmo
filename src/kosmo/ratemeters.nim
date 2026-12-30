@@ -1,16 +1,18 @@
 ## Small ring meters for an agent account's remaining five-hour and weekly capacity.
 import std/[math, times]
 import merenda/nimkit/core as nimkitCore
-import merenda/nimkit/[accessibility, controls, drawing, text, view, viewgeometry]
+import
+  merenda/nimkit/[accessibility, controls, drawing, text, themes, view, viewgeometry]
 import kosmo/services/agentsessions/ratelimits
 
 type RateMeter* = ref object of View
   ring: ProgressIndicator
   label*: Label
+  caption: string
 
 const
-  RateMeterWidth* = 70.0'f32
   RingSide = 14.0'f32
+  RingGap = 5.0'f32
   LowCapacity = color(0.93, 0.60, 0.18, 1.0)
   ExhaustedCapacity = color(0.86, 0.26, 0.22, 1.0)
 
@@ -21,7 +23,12 @@ protocol RateMeterLayout of ViewLayoutProtocol:
       rect(0, (size.height - RingSide) / 2, RingSide, RingSide)
     )
     meter.label.setFrameFromLayout(
-      rect(RingSide + 5, 0, max(0.0'f32, size.width - RingSide - 5), size.height)
+      rect(
+        RingSide + RingGap,
+        0,
+        max(0.0'f32, size.width - RingSide - RingGap),
+        size.height,
+      )
     )
 
 proc newRateMeter*(identifier: string): RateMeter =
@@ -47,6 +54,25 @@ proc remaining*(meter: RateMeter): float32 =
   ## The capacity the ring shows, as a fraction from 0 to 1.
   meter.ring.value
 
+proc preferredWidth*(meter: RateMeter): float32 =
+  ## The width that fits a full reading, such as "5h 100%", in the current
+  ## theme and font. It doesn't change as the capacity runs down.
+  let
+    label = meter.label
+    style = label
+      .effectiveAppearance()
+      .resolveTextFieldStyle(
+        controlStyle(
+          srTextField,
+          label.widgetStateSet(),
+          id = label.styleId,
+          classes = label.styleClasses,
+        )
+      ).text
+    text = textNaturalSize(meter.caption & " 100%", style).width
+  # Round up so that pixel alignment can't clip the last character.
+  ceil(RingSide + RingGap + style.insets.left + text + style.insets.right) + 1
+
 proc showWindow*(
     meter: RateMeter, caption, name: string, window: AgentRateWindow, now: int64
 ) =
@@ -55,6 +81,7 @@ proc showWindow*(
   meter.hidden = not window.isKnown(now)
   if meter.isHidden:
     return
+  meter.caption = caption
   let
     left = window.remainingPercent(now)
     percent = $int(round(left)) & "%"

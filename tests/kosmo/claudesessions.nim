@@ -354,6 +354,50 @@ suite "Claude Code transcripts":
     check sessions[0].title == "Rename value"
     check sessions[1].title == "First prompt"
 
+  when defined(posix):
+    test "a project opened through a symlink shows its Claude chats":
+      let root = expandFilename(createTempDir("kosmo-claude-link-", ""))
+      defer:
+        removeDir(root)
+      let
+        config = root / "claude"
+        project = root / "volume" / "project"
+        alias = root / "link" / "project"
+      createDir(project)
+      createSymlink(root / "volume", root / "link")
+      # Claude Code names the directory after the resolved path.
+      let path = config / "projects" / claudeProjectSlug(project) / SessionId & ".jsonl"
+      createDir(path.parentDir())
+      writeFile(path, transcript(project))
+
+      let sessions = listClaudeSessions(alias, config)
+      require sessions.len == 1
+      check sessions[0].path == path
+      check claudeTranscriptStamps(alias, "", config) ==
+        claudeTranscriptStamps(project, "", config)
+
+      let panel = newKosmoAgentPanel(alias, configDirectory = config, filter = afClaude)
+      defer:
+        panel.close()
+      require waitFor(
+        proc(): bool =
+          panel.sessions.len == 1
+      )
+      check panel.projectPath == alias
+      for cwd in [project, alias]:
+        check panel.handleHookEvent(hookEvent("PreToolUse", cwd))
+      check panel.handleHookEvent(
+        hookEvent("PreToolUse", project, %*{"transcript_path": path})
+      )
+      check not panel.handleHookEvent(hookEvent("PreToolUse", root / "other"))
+      check not panel.handleHookEvent(
+        hookEvent(
+          "PreToolUse",
+          project,
+          %*{"transcript_path": config / "projects" / "-other" / "a.jsonl"},
+        )
+      )
+
   test "SDK chats are retagged in place for Claude Code's resume picker":
     let config = createTempDir("kosmo-claude-config-", "")
     defer:
@@ -735,6 +779,25 @@ suite "Kosmo Claude sessions tab":
     check response.errors.len == 0
     check tabs.tabTitle(KosmoClaudeTabIdentifier & ":") ==
       "Claude · " & project.lastPathPart() & " · Working"
+    require tabs of KosmoActivityTabs
+    let
+      activity = KosmoActivityTabs(tabs)
+      agentTab = tabs.selectedIdentifier
+      claudeTab = activity.workingTabs[0]
+      clock = frontend.window.animationScheduler()
+    # The spinner shows while another tab is selected.
+    check activity.workingTabs.len == 1
+    check claudeTab.startsWith(KosmoClaudeTabIdentifier & ":")
+    check agentTab != claudeTab
+    frontend.contentView.layoutSubtreeIfNeeded()
+    let
+      spinner = activity.spinner(claudeTab)
+      tab = tabs.tabRect(tabs.find(claudeTab))
+    check spinner.animating and not spinner.isHidden
+    check spinner.frame.minX >= tab.minX and spinner.frame.maxX < tab.maxX
+    clock.tick(initDuration(milliseconds = 250))
+    clock.tick(initDuration(milliseconds = 250))
+    check spinner.animationPhase > 0
 
     let path = claudeProjectDirectory(project, config) / SessionId & ".jsonl"
     let file = open(path, fmAppend)
@@ -753,6 +816,11 @@ suite "Kosmo Claude sessions tab":
         panel.session.prompts.len == 3
     )
     check panel.tabTitle() == "Claude · " & project.lastPathPart()
+    check waitFor(
+      proc(): bool =
+        activity.workingTabs.len == 0
+    )
+    check spinner.superview().isNil
 
     # Resuming an older session only appends to its file.
     let older = path.parentDir() / "older.jsonl"

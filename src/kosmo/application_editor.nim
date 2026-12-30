@@ -65,6 +65,8 @@ proc openPath*(frontend: KosmoApplication, path: string): bool {.discardable.}
 proc show*(frontend: KosmoApplication)
 proc close*(frontend: KosmoApplication)
 proc requestQuit*(frontend: KosmoApplication)
+proc checksForUpdates*(frontend: KosmoApplication): bool
+proc `checksForUpdates=`*(frontend: KosmoApplication, enabled: bool)
 proc reviewWindowClose(
   controller: KosmoDockController,
   window: nimkit.Window,
@@ -991,6 +993,15 @@ proc adoptActiveBuffer(
       view.lastTabs.setLen(0)
       return
 
+proc syncTabActivity(view: KosmoEditorView) =
+  if view.documentTabs of KosmoActivityTabs:
+    var working: seq[string]
+    if not view.dockGroup.isNil:
+      for document in view.dockGroup[].documents:
+        if document.working:
+          working.add document.identifier
+    KosmoActivityTabs(view.documentTabs).workingTabs = working
+
 proc syncTabs(view: KosmoEditorView, tabs: seq[KosmoTab]) =
   let visibleTabs = view.visibleTabs(tabs)
   if view.documentTabs.isNil:
@@ -1055,15 +1066,15 @@ proc syncTabs(view: KosmoEditorView, tabs: seq[KosmoTab]) =
         selectedIdentifier = tab.id.tabIdentifier
         break
 
-  if visibleTabs == view.lastTabs and models == view.documentTabs.models() and
-      selectedIdentifier == view.documentTabs.selectedIdentifier:
-    return
-  view.syncingTabs = true
-  defer:
-    view.syncingTabs = false
-  view.documentTabs.models = models
-  view.documentTabs.selectedIdentifier = selectedIdentifier
-  view.lastTabs = visibleTabs
+  if visibleTabs != view.lastTabs or models != view.documentTabs.models() or
+      selectedIdentifier != view.documentTabs.selectedIdentifier:
+    view.syncingTabs = true
+    defer:
+      view.syncingTabs = false
+    view.documentTabs.models = models
+    view.documentTabs.selectedIdentifier = selectedIdentifier
+    view.lastTabs = visibleTabs
+  view.syncTabActivity()
 
 proc isActiveEditorGroup(view: KosmoEditorView): bool =
   if view.tabsDelegate.isNil or view.tabsDelegate.dockController.isNil:
@@ -3105,7 +3116,7 @@ protocol KosmoEditorHintSurface of KosmoHintSurfaceProtocol:
 
 proc newKosmoEditorView*(editor = newKosmoEditor()): KosmoEditorView =
   let tabs = KosmoDocumentTabs()
-  tabs.initDocumentTabsFields()
+  tabs.initActivityTabsFields()
   discard tabs.withProtocol(KosmoDocumentTabsKeyEquivalents)
   result = KosmoEditorView(
     editor: editor,
@@ -4562,6 +4573,7 @@ proc newKosmoMarkdownView(editorView: KosmoEditorView): KosmoMarkdownView =
   # Keep NimKit's default highlighter. A shared NimKit shares documents and colors
   # code in the background only for its own copy of that procedure.
   result.initMarkdownViewFields()
+  result.useCompactDiagramButtons()
   result.scrollView().controlScrollMultiplier = KosmoControlScrollMultiplier
   discard result.withProtocol(MarkdownReaderPresentation)
   discard result.withProtocol(KosmoMarkdownHintSurface)
@@ -4591,24 +4603,15 @@ proc newKosmoMarkdownView(editorView: KosmoEditorView): KosmoMarkdownView =
   discard
     result.replaceMethod(nimkitSelectors.performKeyEquivalent(), keyEquivalentMethod)
 
-proc openImageTab(view: KosmoEditorView, path: string, temporary: bool): bool =
-  if view.dockGroup.isNil or view.tabsDelegate.isNil or
-      view.tabsDelegate.dockController.isNil:
-    return
-  let
-    controller = view.tabsDelegate.dockController[]
-    resolved = resolvedEditorFilePath(path, view.editor.workingDirectory())
-    identifier = "kosmo.image." & resolved
-  for group in controller.groups:
-    let document = group.documentForIdentifier(identifier)
-    if not document.isNil:
-      if not temporary:
-        document.styleClasses.setLen(0)
-      controller.activatePaneTab(group, identifier)
-      return true
+func imageTabIdentifier(path: string): string =
+  "kosmo.image." & path
 
+proc newImageDocument(
+    controller: KosmoDockController, path: string
+): KosmoPaneDocument =
   let
-    panel = newKosmoImageView(resolved)
+    identifier = path.imageTabIdentifier()
+    panel = newKosmoImageView(path)
     weakController = controller.unsafeWeakRef()
   let keyHandler: nimkit.DynamicMethod = proc(
       self: nimkit.DynamicAgent, invocation: var nimkit.Invocation
@@ -4621,22 +4624,40 @@ proc openImageTab(view: KosmoEditorView, path: string, temporary: bool): bool =
           )
           return
   discard panel.replaceMethod(nimkitSelectors.performKeyEquivalent(), keyHandler)
-  let document = newKosmoPaneDocument(
+  newKosmoPaneDocument(
     identifier,
-    resolved.lastPathPart(),
+    path.lastPathPart(),
     panel,
-    tooltip = resolved,
+    tooltip = path,
     onClose = proc(document: KosmoPaneDocument): bool =
       KosmoImageView(document.contentView).close()
       true,
   )
+
+proc openImageTab(view: KosmoEditorView, path: string, temporary: bool): bool =
+  if view.dockGroup.isNil or view.tabsDelegate.isNil or
+      view.tabsDelegate.dockController.isNil:
+    return
+  let
+    controller = view.tabsDelegate.dockController[]
+    resolved = resolvedEditorFilePath(path, view.editor.workingDirectory())
+    identifier = resolved.imageTabIdentifier()
+  for group in controller.groups:
+    let document = group.documentForIdentifier(identifier)
+    if not document.isNil:
+      if not temporary:
+        document.styleClasses.setLen(0)
+      controller.activatePaneTab(group, identifier)
+      return true
+
+  let document = controller.newImageDocument(resolved)
   if temporary:
     document.styleClasses.add KosmoPreviewTabStyleClass
   result = controller.openPaneDocument(view.dockGroup[], document)
   if result:
     view.closeImagePreview(keep = identifier)
   else:
-    panel.close()
+    discard document.close()
 
 proc openHelpDocument(view: KosmoEditorView): bool =
   if view.isNil or view.dockGroup.isNil or view.tabsDelegate.dockController.isNil:

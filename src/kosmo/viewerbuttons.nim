@@ -1,6 +1,7 @@
 ## Compact actions shared by Kosmo's document viewer toolbars.
 
-import merenda/nimkit/[accessibility, controls, drawing, themes, view]
+import sigils/core
+import merenda/nimkit/[accessibility, controls, core, drawing, text, themes, view]
 
 const RefreshIconSvg =
   """<svg width="16" height="16" viewBox="0 0 24 24"><path d="M19 4v6h-6l2.4-2.4A6 6 0 1 0 18 12h2a8 8 0 1 1-3.2-6.4L19 4z"/></svg>"""
@@ -42,3 +43,17 @@ proc newGearButton*(label: string): Button =
   result.icon = gearIcon
   result.accessibilityLabel = label
   result.toolTip = label
+
+proc compactDiagramButtons(textView: View, child: View) {.slot.} =
+  # NimKit's shared library doesn't export the diagram view's type.
+  let zoom = actionSelector("nimkit.zoomSvg")
+  for control in child.subviews():
+    if control of Button and Button(control).action == zoom:
+      control.addStyleClass(ToolbarButtonStyleClass)
+
+proc useCompactDiagramButtons*(view: MarkdownView) =
+  ## Keep the labels of a diagram's zoom buttons visible. NimKit gives the
+  ## buttons a small fixed width, which the padding of a regular push button
+  ## uses up in most themes. Diagrams join the text view as they scroll in.
+  let textView = View(view.textView())
+  textView.connect(didAddSubview, textView, compactDiagramButtons)

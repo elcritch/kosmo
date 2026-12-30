@@ -1413,12 +1413,15 @@ iterator agentDocuments(
           if document.contentView of KosmoAgentPanel:
             yield (group, document, KosmoAgentPanel(document.contentView))
 
-proc syncAgentTitle(
+proc syncAgentTab(
     group: KosmoEditorGroup, document: KosmoPaneDocument, panel: KosmoAgentPanel
 ) =
-  let title = panel.tabTitle()
-  if document.title != title:
+  let
+    title = panel.tabTitle()
+    working = panel.isWorking()
+  if document.title != title or document.working != working:
     document.title = title
+    document.working = working
     group.editorView.syncTabs(group.editorView.editor.tabs())
 
 proc workspaceGitChanged(lifecycle: KosmoWindowLifecycle) {.slot.} =
@@ -1441,7 +1444,7 @@ proc pollWorkspaceGit(lifecycle: KosmoWindowLifecycle) {.slot.} =
       discard panel.pollRepositoryRefresh()
     for (group, document, panel) in frontend.agentDocuments():
       panel.pollTranscripts()
-      group.syncAgentTitle(document, panel)
+      group.syncAgentTab(document, panel)
     if lifecycle.monitorsGitStatus:
       frontend.fileTree.workspaceFiles.setGitRoots(controller.editor.gitWatchRoots())
     if controller.editor.pollGitStatus():

@@ -179,8 +179,13 @@ Document tab headers update their scroll range during pane layout. Resizing
 keeps the selected tab visible and clears stale offsets when all tabs fit.
 Layout passes at the same width preserve deliberate horizontal scrolling.
 
-**Tip** selects the latest commit. `^` selects its first parent, and `~2`
-and `~3` go back two and three commits along the first-parent history.
+`~0` selects the latest commit. `~1`, `~2`, and `~3` go back one, two, and
+three commits along the first-parent history. **fork point** selects the best
+common ancestor of the chosen branch and the default branch: `origin`'s default
+branch if known, or else the first of `main`, `master`, and `devel` that exists.
+When the default branch itself is chosen, its fork point is with `HEAD`. Start
+at the fork point to see everything a branch adds, without later changes from the
+default branch.
 `^*` follows the checked-out branch. Selecting another branch while viewing
 the working tree switches the ending revision to that branch's tip.
 

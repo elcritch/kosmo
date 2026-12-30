@@ -326,13 +326,33 @@ proc needsNimkitBuild(buildRoot: string): bool =
     if path.splitFile.ext in [".nim", ".css", ".json"] and fileNewer(path, library):
       return true
 
+proc downloadNimkit(): bool =
+  ## Install the library and bindings from Merenda's release. The script checks
+  ## that they were built from the resolved Merenda commit with this Nim version.
+  let merenda = nimkitBuild.parentDir
+  let (changes, code) = execCmdEx(
+    "git -C " & quoteShell(merenda) & " status --porcelain --untracked-files=no"
+  )
+  if code != 0 or changes.strip().len > 0:
+    echo "Merenda has local changes, so its release library can't be used"
+    return false
+  echo "Downloading the NimKit shared library"
+  putEnv("NIM_VERSION", NimVersion)
+  try:
+    run("bash", [".github/scripts/fetch-nimkit.sh"])
+    result = not needsNimkitBuild(nimkitBuild)
+  except CatchableError:
+    result = false
+  if not result:
+    echo "No matching NimKit release library is available"
+
 proc buildKosmo(buildRoot: string, skipAtlas: bool) =
   requireToolVersion("nim", "Nim Compiler Version ", [2, 4, 4])
   if not skipAtlas:
     installDependencies()
 
-  if needsNimkitBuild(nimkitBuild):
-    echo "Building the NimKit shared library"
+  if needsNimkitBuild(nimkitBuild) and not downloadNimkit():
+    echo "Building the NimKit shared library from source"
     run("nim", ["buildDynlib"])
   build(buildRoot / app.command)
 

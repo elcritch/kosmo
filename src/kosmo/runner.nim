@@ -3,7 +3,7 @@
 import std/[options, os]
 
 import kosmo/services/agentsessions
-import ./[application, cli, cliopen]
+import ./[application, cli, cliopen, updater]
 when defined(windows):
   import std/strutils
   import ./lsptcp
@@ -20,6 +20,15 @@ proc runKosmo*(paths: openArray[string], add = false) =
         )
       )
     )
+
+proc reopenKosmo(path: string) =
+  ## Reopen the windows an update closed, then remove the list of them.
+  var requests: seq[KosmoCliOpenRequest]
+  for paths in takeKosmoReopenPaths(path):
+    requests.add KosmoCliOpenRequest(
+      requestId: randomIdentifier(), kind: kcrOpenPaths, paths: paths
+    )
+  runKosmoRequests(requests)
 
 proc runKosmoDiff*(content: string, workingDirectory = getCurrentDir()) =
   ## Run Kosmo with a static Git Diff view populated from standard input.
@@ -90,6 +99,11 @@ proc runKosmoMain*() =
   elif commandLine.errors.len > 0:
     reportCliErrors(commandLine.errors)
     quit(1)
+  elif commandLine.reopenPath.len > 0:
+    if commandLine.background:
+      launchKosmoInBackground([KosmoNewFlag, KosmoReopenFlag, commandLine.reopenPath])
+    else:
+      reopenKosmo(commandLine.reopenPath)
   elif commandLine.tmux:
     let session = commandLine.tmuxSession
     let host = commandLine.sshHost

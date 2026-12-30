@@ -681,6 +681,34 @@ suite "Kosmo configuration":
       check restored.justifyMarkdown == enabled
       reloaded.close()
 
+  test "automatic update checks are on until turned off":
+    let
+      root = createTempDir("kosmo-update-setting-", "")
+      path = root / "config.json"
+      manager =
+        newKosmoWindowManager(newApplication("Update setting"), configPath = path)
+      frontend = newKosmoApplication(manager, monitorsGitStatus = false)
+    defer:
+      manager.close()
+      removeDir(root)
+    check KosmoConfig().checkForUpdates
+    writeFile(path, "{}")
+    check loadKosmoConfig(path).checkForUpdates
+    check frontend.checksForUpdates
+    frontend.showSettings()
+    let
+      content = frontend.settingsWindow().contentView()
+      tabs = TabView(content.viewWithIdentifier(KosmoSettingsTabsIdentifier))
+    require not tabs.isNil
+    require tabs.selectPage(KosmoUpdatesSettingsTabIdentifier)
+    let button = Button(content.viewWithIdentifier(KosmoCheckForUpdatesIdentifier))
+    require not button.isNil
+    check button.state == bsOn
+    for enabled in [false, true]:
+      check button.tryToPerform(performClick(), DynamicAgent(button))
+      check frontend.checksForUpdates == enabled
+      check loadKosmoConfig(path).checkForUpdates == enabled
+
   test "ignores malformed JSON configuration":
     let
       root = createTempDir("merenda-kosmo-invalid-config-", "")

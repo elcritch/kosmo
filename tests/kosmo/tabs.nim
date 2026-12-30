@@ -530,6 +530,31 @@ suite "Kosmo":
       discard button.send(performClick(), ActionArgs(sender: button))
       check pane.contentView == View(preview)
 
+  test "diagram zoom buttons keep their labels in every theme":
+    let
+      root = createTempDir("merenda-kosmo-diagram-buttons-", "")
+      path = root / "flow.md"
+      app = newApplication("Kosmo Diagram Buttons Test")
+      frontend = newKosmoApplication(app, monitorsGitStatus = false)
+    defer:
+      frontend.close()
+      removeDir(root)
+    writeFile(path, "```mermaid\nflowchart LR\n  A[One] --> B[Two]\n```\n")
+    frontend.window.setContentView(frontend.contentView)
+    frontend.contentView.frame = rect(0, 0, 720, 480)
+    frontend.contentView.layoutSubtreeIfNeeded()
+    require frontend.openPath(path)
+    let preview = frontend.editorPane.markdownView
+    require preview.waitForMarkdownParsing()
+    require preview.waitForMarkdownLayout()
+    for theme in SettingsTheme:
+      checkpoint theme.themeIdentifier()
+      preview.appearance = initAppearance(initThemeByName(theme.themeIdentifier()))
+      preview.layoutSubtreeIfNeeded()
+      let texts = View(preview).renderedTexts()
+      for label in ["−", "Fit", "+"]:
+        check label in texts
+
   test "Markdown preview opens local links through Kosmo tabs":
     let
       root = createTempDir("merenda-kosmo-markdown-links-", "")

@@ -55,7 +55,7 @@ agent and profile, then click **New** or open an existing conversation.
    The script downloads the latest Kosmo archive for the host, verifies
    its SHA-256 checksum and installs only `~/.local/bin/kosmo-remote`.
    To match a specific desktop release, use
-   `ssh myhost 'KOSMO_VERSION=v1.2.2 sh -s' < install_remote.sh`.
+   `ssh myhost 'KOSMO_VERSION=v1.3.0 sh -s' < install_remote.sh`.
    You can also extract `kosmo-remote` from the matching archive manually.
 
    To build it from a checkout with Atlas dependencies installed, run
@@ -187,7 +187,7 @@ the displayed chat.
   again and resumes the chat. Queued prompts stay paused until you click
   **Resume**. The command is unavailable for a turn running in another client.
 - **End Background Work** ends subagents and commands left over from a
-  finished turn.
+  finished turn, like **Stop Background** beside the message box.
 - **Change Working Directory…** is described
   [above](#choosing-a-working-directory).
 - **Continue in Terminal**, **Copy Resume Command** and **Show Transcript**
@@ -238,8 +238,11 @@ only allows queuing, the button shows **Queue**.
   box, such as `1 subagent working…`. With the same launch settings, a
   follow-up reuses the client and keeps tracking the subagents it started.
   For SSH chats, update `kosmo-remote` on the host as well.
-  Choose **End Background Work** from the chat's menu in the history to
-  end the client early.
+  Meanwhile **Stop** becomes **Stop Background** and its spinner keeps going.
+  Click it to end that work early, along with the chat's client. Your next
+  message resumes the chat. **Send** moves beside it, so you can write to the
+  agent without stopping anything. **End Background Work** in the chat's menu
+  in the history does the same as **Stop Background**.
 
 For chats started elsewhere, Kosmo can steer or stop a Codex turn when
 the shared local server owns it and Kosmo knows its turn ID. If it is
@@ -378,7 +381,8 @@ can exceed the comparison limits.
 ## Local history
 
 - Claude Code stores project transcripts in `$CLAUDE_CONFIG_DIR/projects`
-  (default `~/.claude/projects`).
+  (default `~/.claude/projects`), named after the project's path with symlinks
+  resolved. Kosmo finds them through a symlinked path too.
 - Codex stores dated rollouts under `$CODEX_HOME/sessions` (default
   `~/.codex/sessions`). Kosmo matches the starting directory and workspace
   roots, including paths reached through symlinks. A chat can also show up

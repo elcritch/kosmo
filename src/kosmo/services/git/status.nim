@@ -321,6 +321,9 @@ proc gitBranchDidSwitch*(
   service: GitStatusService, root, branch: string, code: int, output: string
 ) {.signal.}
 
+proc gitActionActivityDidChange*(service: GitStatusService, active: bool) {.signal.}
+  ## A queued Git action started or finished. Status scans don't report here.
+
 # A created worktree reports its path as `output`.
 proc gitRepositoryDidUpdate*(
   service: GitStatusService,
@@ -340,6 +343,7 @@ proc completeGitAction(
   if service.xClosed:
     return
   service.xChangingRepository = false
+  emit service.gitActionActivityDidChange(false)
   if action in
       {GitRepositoryAction.SwitchBranch, GitRepositoryAction.CheckOutRemoteBranch}:
     emit service.gitBranchDidSwitch(root, branch, code, output)
@@ -358,6 +362,7 @@ proc queueGitAction(
     return
   service.xChangingRepository = true
   emit service.xWorker.executeGitAction(root, action, request)
+  emit service.gitActionActivityDidChange(true)
   true
 
 proc performGitAction*(

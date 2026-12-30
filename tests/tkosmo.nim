@@ -58,6 +58,7 @@ import ./kosmo/viewergrammars
 import ./kosmo/vscodegrammars
 import ./kosmo/workspacefiles
 import ./kosmo/workspaceroots
+import ./kosmo/worktreeswitch
 
 proc runeIndexOf(source, needle: string): int =
   let byteIndex = source.find(needle)

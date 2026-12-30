@@ -14,6 +14,8 @@ const
   KosmoBackgroundFlag* = "--bg"
   KosmoNewFlag* = "--new"
   KosmoAddFlag* = "--add"
+  KosmoReopenFlag* = "--reopen"
+    ## Reopen the windows listed in a file. Only the updater's relaunch uses it.
   KosmoHelpFlag* = "--help"
   KosmoShortHelpFlag* = "-h"
   KosmoVersionFlag* = "--version"
@@ -70,6 +72,7 @@ type KosmoStandaloneCommandLine* = object ## Parsed standalone command-line opti
   tmuxSession*, sshHost*: string
   diffCommand*: string ## Shell command producing the diff for `--diff -c`.
   stdinName*: string
+  reopenPath*: string
   errors*: seq[string]
   arguments*: seq[string]
   filePath*: string
@@ -126,6 +129,7 @@ proc parseKosmoCommandLine*(arguments: openArray[string]): KosmoStandaloneComman
     expectsDiffCommand: bool
     acceptsTmuxName: bool
     expectsSshHost: bool
+    expectsReopenPath: bool
   for argument in arguments:
     if acceptsTmuxName:
       acceptsTmuxName = false
@@ -140,6 +144,9 @@ proc parseKosmoCommandLine*(arguments: openArray[string]): KosmoStandaloneComman
         result.errors.add "--ssh requires a value"
       else:
         result.sshHost = argument
+    elif expectsReopenPath:
+      expectsReopenPath = false
+      result.reopenPath = argument
     elif expectsDiffCommand:
       expectsDiffCommand = false
       if argument.len == 0:
@@ -171,6 +178,8 @@ proc parseKosmoCommandLine*(arguments: openArray[string]): KosmoStandaloneComman
         result.newInstance = true
       of KosmoAddFlag:
         result.add = true
+      of KosmoReopenFlag:
+        expectsReopenPath = true
       of KosmoHelpFlag, KosmoShortHelpFlag:
         result.help = true
       of KosmoVersionFlag, KosmoShortVersionFlag:

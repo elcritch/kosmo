@@ -1,6 +1,31 @@
 # Changes
 
-## Unreleased
+## 1.3.0
+
+- Choose a branch checked out in another worktree from the file tree's branch
+  menu to switch the window to that worktree. The project folders and open files
+  move to its versions, and files it doesn't have stay open. Worktrees without
+  a branch are listed too.
+- Removing a worktree is no longer refused because an open folder's name starts
+  with the worktree's name.
+- In Git Diff, choose **fork point** to compare from where a branch left `main`,
+  `master`, or `devel`. **Tip** is now `~0` and `^` is now `~1`.
+- Claude Code chats are listed again for a project opened through a symlink.
+- Agent tabs show a spinner while one of their chats works.
+- A chat whose turn ended keeps its spinner while background tasks or subagents
+  still run. **Stop** becomes **Stop Background**, with **Send** beside it.
+- The file tree shows a spinner beside the branch menu while a Git operation,
+  such as a branch switch or pull, runs.
+- When an update is available, choose **Install Now and Relaunch** to update and
+  reopen your folders and files. Settings → Updates can turn the automatic check
+  off.
+- `nim install_kosmo` and `nim build_kosmo` download Merenda's prebuilt NimKit
+  library instead of compiling it, unless Merenda has local changes or no
+  matching release.
+- Mermaid and SVG zoom buttons keep their labels in every theme.
+- The chat's usage meters no longer cut off "100%".
+
+## 1.2.3
 
 - Update Merenda to 0.40.5.
 - Split Markdown previews of the same file share one parsed document in released

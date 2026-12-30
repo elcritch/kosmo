@@ -103,7 +103,7 @@ type
     hoverRequestId: int
     hoverText: string
 
-  KosmoDocumentTabs = ref object of nimkit.DocumentTabs
+  KosmoDocumentTabs = ref object of KosmoActivityTabs
     editorView: BackRef[KosmoEditorView]
 
   KosmoEditorTabsHandler = ref object of nimkit.Responder

@@ -11,6 +11,7 @@ type KosmoPaneDocument* = ref object
   preferredFirstResponder*: View
   closeable*: bool
   modified*: bool
+  working*: bool ## Shows a spinner in the document's tab.
   style*: DocumentTabStyle
   styleClasses*: seq[string]
   onActivate*: proc(document: KosmoPaneDocument, pane: View) {.closure.}

@@ -1,11 +1,15 @@
 ## Rate-limit meters from synthetic Codex rollouts and Claude Code events.
 import std/[json, os, strutils, tempfiles, times, unittest]
+from std/unicode import add
+import figdraw
+import merenda/nimkit
+import pkg/kosmo/ratemeters
 import pkg/kosmo/services/agentsessions/ratelimits
 
-proc at(day, hour, minute: int): Time =
+proc at(day, hour, minute: int): times.Time =
   dateTime(2026, mDec, day, hour, minute, 0, zone = utc()).toTime()
 
-proc stamp(time: Time): string =
+proc stamp(time: times.Time): string =
   time.utc().format("yyyy-MM-dd'T'HH:mm:ss'.000Z'")
 
 proc window(used: float, minutes: int, resets: int64): JsonNode =
@@ -22,7 +26,7 @@ proc snapshot(primary: JsonNode, secondary = newJNull(), id = "codex"): JsonNode
     "rate_limit_reached_type": newJNull(),
   }
 
-proc tokenCount(time: Time, limits: JsonNode): string =
+proc tokenCount(time: times.Time, limits: JsonNode): string =
   $(
     %*{
       "timestamp": time.stamp(),
@@ -31,7 +35,7 @@ proc tokenCount(time: Time, limits: JsonNode): string =
     }
   ) & "\n"
 
-proc writeRollout(home, day, name, text: string, modified: Time) =
+proc writeRollout(home, day, name, text: string, modified: times.Time) =
   let dir = home / "sessions" / day
   createDir(dir)
   writeFile(dir / name, text)
@@ -216,3 +220,29 @@ suite "Agent rate limits":
     check window.remainingPercent(500) == 100
     check not AgentRateWindow(windowMinutes: 300).isKnown(500)
     check AgentRateWindow(resetsAt: 500).isKnown(500)
+
+  test "full meters show every character in every theme":
+    for (caption, name) in [("5h", "Five-hour limit"), ("wk", "Weekly limit")]:
+      let
+        host = newView(frame = rect(0, 0, 400, 28))
+        meter = newRateMeter("meter")
+      host.addSubview(meter)
+      meter.showWindow(
+        caption,
+        name,
+        AgentRateWindow(known: true, windowMinutes: 300, resetsAt: 500),
+        100,
+      )
+      for theme in SettingsTheme:
+        checkpoint theme.themeIdentifier()
+        host.appearance = initAppearance(initThemeByName(theme.themeIdentifier()))
+        meter.frame = rect(0, 0, meter.preferredWidth(), 28)
+        host.layoutSubtreeIfNeeded()
+        var texts: seq[string]
+        for node in buildRenders(host)[DefaultDrawLevel].nodes:
+          if node.kind == nkText:
+            var text = ""
+            for index in 0 ..< node.textLayout.glyphCount():
+              text.add node.textLayout.displayRune(index)
+            texts.add text
+        check texts == @[caption & " 100%"]

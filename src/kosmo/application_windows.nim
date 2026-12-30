@@ -919,6 +919,11 @@ proc showSettings*(frontend: KosmoApplication): bool {.discardable.} =
         if not weakFrontend.isNil:
           weakFrontend{}.terminalLinksEnabled = enabled
       ,
+      checksForUpdates = frontend.checksForUpdates,
+      checksForUpdatesHandler = proc(enabled: bool) =
+        if not weakFrontend.isNil:
+          weakFrontend{}.checksForUpdates = enabled
+      ,
       justifyMarkdown = frontend.xJustifyMarkdown,
       justifyMarkdownTarget = nimkit.newActionTarget(
         nimkit.actionSelector(KosmoJustifyMarkdownAction),
@@ -998,6 +1003,7 @@ proc showSettings*(frontend: KosmoApplication): bool {.discardable.} =
     frontend.xSettingsWindow.terminalLinksEnabled = frontend.xTerminalLinksEnabled
     frontend.xSettingsWindow.terminalInputPolicy = frontend.xTerminalInputPolicy
     frontend.xSettingsWindow.justifyMarkdown = frontend.xJustifyMarkdown
+    frontend.xSettingsWindow.checksForUpdates = frontend.checksForUpdates
     frontend.updateShortcutSettingsWindow()
     frontend.xSettingsWindow.updateMoeThemes(
       moeThemeSettings,
@@ -1283,15 +1289,6 @@ proc canChangeGitWorkTree(
         )
         return false
   true
-
-proc canonicalPath(path: string): string =
-  try:
-    expandFilename(path)
-  except OSError:
-    normalizedPath(absolutePath(path))
-
-func pathWithin(path, directory: string): bool =
-  path == directory or path.startsWith(directory / "")
 
 proc canRemoveWorktree(
     frontend: KosmoApplication,
@@ -1861,7 +1858,7 @@ proc deliverAgentHookEvent*(
   ## Update open Agent session tabs for the event's project.
   for (group, document, panel) in frontend.agentDocuments():
     if panel.handleHookEvent(event):
-      group.syncAgentTitle(document, panel)
+      group.syncAgentTab(document, panel)
       result = true
 
 proc showGitDiff*(frontend: KosmoApplication, path = ""): bool {.discardable.} =
@@ -2158,17 +2155,26 @@ proc presentUnsavedChangesReview(
   session = app.beginModalSheet(window, alert.window)
   true
 
-proc requestQuit*(manager: KosmoWindowManager, savePanel: nimkit.SavePanel = nil) =
+proc requestQuit*(
+    manager: KosmoWindowManager,
+    savePanel: nimkit.SavePanel = nil,
+    quitting: proc() {.closure.} = nil,
+) =
   ## Quit Kosmo, first reviewing unsaved editors with the user. `savePanel`
   ## replaces the Save As flow for untitled editors, which keeps tests free of
-  ## a nested modal loop.
+  ## a nested modal loop. `quitting` runs once the quit can no longer be cancelled,
+  ## while the windows are still open.
   if manager.isNil:
     return
   let app = manager.application
   if app.isNil:
     return
-  if not manager.sessionHasUnsavedData():
+  let finish = proc() =
+    if not quitting.isNil:
+      quitting()
     discard app.terminate()
+  if not manager.sessionHasUnsavedData():
+    finish()
     return
   let frontend = manager.activeFrontend()
   if frontend.isNil or frontend.window.isNil:
@@ -2181,10 +2187,9 @@ proc requestQuit*(manager: KosmoWindowManager, savePanel: nimkit.SavePanel = nil
     "Discard All",
     onSave = proc() =
       if manager.saveSessionUnsavedData(savePanel):
-        discard app.terminate()
+        finish()
     ,
-    onDiscard = proc() =
-      discard app.terminate(),
+    onDiscard = finish,
   )
 
 proc requestQuit*(frontend: KosmoApplication) =
@@ -2510,6 +2515,8 @@ func stickyFolder(frontend: KosmoApplication): string =
 proc syncStickyFolder(frontend: KosmoApplication) =
   if not frontend.isNil and not frontend.documentView.isNil:
     frontend.documentView.stickyBoard.showStickyFolder(frontend.stickyFolder())
+
+include application_worktrees
 
 proc stickyBoard*(frontend: KosmoApplication): KosmoStickyBoard =
   ## Return the floating sticky notes for this window.
@@ -2929,6 +2936,11 @@ proc newKosmoApplication*(
     if not frontendRef.isNil and not branchManager.isNil and
         frontendRef{}.canChangeGitWorkTree(branchManager{}, "Cannot switch branch"):
       discard frontendRef{}.fileTree.switchBranch(root, branch)
+  fileBrowserPanel.onSelectWorktree = proc(
+      root: string, worktree: gitstatus.GitWorktreeInfo
+  ) =
+    if not frontendRef.isNil:
+      discard frontendRef{}.switchWorktree(root, worktree.path)
   fileBrowserPanel.onCheckOutRemoteBranch = proc(root, remoteBranch: string) =
     if not frontendRef.isNil and not branchManager.isNil and
         frontendRef{}.canChangeGitWorkTree(
@@ -3541,7 +3553,10 @@ proc close*(manager: KosmoWindowManager) =
     manager.cliServer.close()
     manager.cliServer = nil
 
-proc runKosmoRequest*(initialRequest: Option[KosmoCliOpenRequest]) =
+include application_updates
+
+proc runKosmoRequests*(initialRequests: openArray[KosmoCliOpenRequest]) =
+  ## Run Kosmo until it quits, opening each request in turn.
   logTextBackend()
   let
     app = nimkit.sharedApplication()
@@ -3570,19 +3585,34 @@ proc runKosmoRequest*(initialRequest: Option[KosmoCliOpenRequest]) =
     if not manager.cliServer.isNil:
       manager.cliServer.close()
 
-  if initialRequest.isNone:
+  if initialRequests.len == 0:
     newKosmoApplication(manager).show()
-  else:
-    let response = manager.openCliRequest(initialRequest.get())
+  for request in initialRequests:
+    let response = manager.openCliRequest(request)
     for message in response.errors:
       stderr.writeLine(message)
 
   let installation = installedKosmo(getAppFilename())
   var
-    approvedUpdate: string
+    approvedUpdate, availableUpdate: string
+    reopen: Option[seq[seq[string]]]
     updateChecker: KosmoUpdateChecker
   if KosmoGitHashOverride.len > 0 and installation.directory.len > 0 and
       canInstallKosmoUpdate():
+    let offerUpdate = proc() =
+      let
+        target = cliManager{}
+        version = availableUpdate
+      # The setting can change while the check is still running.
+      if target.isNil or version.len == 0 or not app.isRunning() or
+          not target.config.checkForUpdates:
+        return
+      target.presentUpdateOffer(
+        version,
+        proc(paths: Option[seq[seq[string]]]) =
+          approvedUpdate = version
+          reopen = paths,
+      )
     let previousFailure = consumeKosmoUpdateFailure()
     if previousFailure.len > 0:
       scheduleMainThreadWork(
@@ -3597,41 +3627,33 @@ proc runKosmoRequest*(initialRequest: Option[KosmoCliOpenRequest]) =
           if not updateFrontend.isNil:
             updateFrontend.window.attachDialog(alert.window)
           discard app.runModal(alert)
+          alert.window.close()
+          # An offer that arrived behind this message was held back.
+          offerUpdate()
           false
       )
-    updateChecker = startKosmoUpdateCheck(
-      KosmoVersion,
-      proc(version: string) =
-        if not app.isRunning():
-          return
-        let alert = nimkit.newAlert(
-          "Kosmo update available",
-          "Kosmo " & version & " is available. Install it after Kosmo closes?",
-          buttons = ["Install on Exit", "Later"],
-        )
-        defer:
-          alert.window.close()
-        let target = cliManager{}
-        let frontend =
-          if target.isNil:
-            nil
-          else:
-            target.activeFrontend()
-        if not frontend.isNil:
-          frontend.window.attachDialog(alert.window)
-        if app.runModal(alert) == nimkit.PanelResponseOk:
-          approvedUpdate = version
-      ,
-    )
+    if manager.config.checkForUpdates:
+      updateChecker = startKosmoUpdateCheck(
+        KosmoVersion,
+        proc(version: string) =
+          availableUpdate = version
+          offerUpdate(),
+      )
   defer:
     updateChecker.close()
   app.run()
   updateChecker.close()
   if approvedUpdate.len > 0:
     try:
-      launchKosmoUpdate(installation, approvedUpdate)
+      launchKosmoUpdate(installation, approvedUpdate, reopen = reopen)
     except CatchableError as error:
       try:
         recordKosmoUpdateFailure(error.msg)
       except CatchableError:
         stderr.writeLine("Could not start Kosmo update: " & error.msg)
+
+proc runKosmoRequest*(initialRequest: Option[KosmoCliOpenRequest]) =
+  if initialRequest.isSome:
+    runKosmoRequests([initialRequest.get()])
+  else:
+    runKosmoRequests([])

@@ -42,13 +42,22 @@ const
   GitDiffFromRevisionIdentifierPrefix = "kosmo.gitDiff.from."
   GitDiffToRevisionIdentifierPrefix = "kosmo.gitDiff.to."
   GitDiffWorkingTreeSymbol = "^*"
-  GitDiffTipTitle = "Tip"
+  GitDiffTipTitle = "~0"
+  GitDiffForkPointTitle = "fork point"
+  # Not a Git expression. It is resolved with merge-base, and Git rejects it
+  # rather than reading it as something else.
+  GitDiffForkPointSuffix = "~fork-point"
+  GitDiffAncestorSuffixes = ["", "~1", "~2", "~3"]
   GitDiffHistoryChoices = [
-    (title: "^", suffix: "^"),
+    (title: GitDiffTipTitle, suffix: ""),
+    (title: "~1", suffix: "~1"),
     (title: "~2", suffix: "~2"),
     (title: "~3", suffix: "~3"),
-    (title: GitDiffTipTitle, suffix: ""),
+    (title: GitDiffForkPointTitle, suffix: GitDiffForkPointSuffix),
   ]
+  GitDiffDefaultBranches = ["main", "master", "devel"]
+  LocalBranchPrefix = "refs/heads/"
+  OriginBranchPrefix = "refs/remotes/origin/"
 
 proc gitDiffTabIdentifier*(rootPath: string): string =
   ## Return the stable document identifier for a project's Git diff viewer.
@@ -88,6 +97,11 @@ type
   GitDiffRevisionChoice* = object
     title*: string ## Human-readable branch or revision expression.
     revision*: string ## Git revision expression, fully qualified for local branches.
+
+  GitDiffDefaultBranch = object
+    ## The branch fork points are measured from, with its local and origin refs.
+    name: string
+    references: seq[string]
 
   GitDiffRevisionSide = enum
     gdrsFrom
@@ -142,6 +156,7 @@ type
     hasHead*: bool
     files*: seq[GitFileDiff]
     revisions*: seq[GitDiffRevisionChoice] ## Local branch tips and recent ancestors.
+    defaultBranch*: string ## Branch that fork points are measured from, if any.
     fileLimitReached*: bool
     errorMessage*: string
     revision*: string
@@ -340,13 +355,13 @@ func splitHistoryRevision(revision: string): tuple[base, suffix: string] =
 
 proc appendRevisionChoices(snapshot: var GitDiffSnapshot) =
   if snapshot.hasHead:
-    for suffix in ["", "^", "~2", "~3"]:
+    for suffix in GitDiffAncestorSuffixes:
       snapshot.revisions.add GitDiffRevisionChoice(
         title: "HEAD" & suffix, revision: "HEAD" & suffix
       )
   for branch in snapshot.branches:
     let branchRevision = "refs/heads/" & branch
-    for suffix in ["", "^", "~2", "~3"]:
+    for suffix in GitDiffAncestorSuffixes:
       snapshot.revisions.add GitDiffRevisionChoice(
         title: branch & suffix, revision: branchRevision & suffix
       )
@@ -410,9 +425,80 @@ proc executeGit(
   )
   (command.output, command.exitCode, command.outputLimitExceeded)
 
-proc resolveDiffCommit(
-    root, revision: string, control: SharedPtr[GitDiffControl]
+proc readDiffBranches(
+    root: string, control: SharedPtr[GitDiffControl]
+): tuple[branches: seq[string], defaultBranch: GitDiffDefaultBranch] =
+  ## List local branches and find the repository's default branch.
+  var arguments = @[
+    "for-each-ref",
+    "--format=%(refname)%00%(symref)",
+    "refs/heads",
+    OriginBranchPrefix & "HEAD",
+  ]
+  for name in GitDiffDefaultBranches:
+    arguments.add OriginBranchPrefix & name
+  let response = executeGit(
+    root, arguments, control, maxOutputBytes = GitDiffMetadataOutputByteLimit
+  )
+  if response.code != 0:
+    return
+  var
+    originHead: string
+    originBranches: seq[string]
+  for line in response.output.splitLines():
+    let fields = line.split('\0')
+    if fields.len != 2:
+      continue
+    if fields[0].startsWith(LocalBranchPrefix):
+      result.branches.add fields[0][LocalBranchPrefix.len .. ^1]
+    elif fields[0] == OriginBranchPrefix & "HEAD":
+      if fields[1].startsWith(OriginBranchPrefix):
+        originHead = fields[1][OriginBranchPrefix.len .. ^1]
+        originBranches.add originHead
+    elif fields[0].startsWith(OriginBranchPrefix):
+      originBranches.add fields[0][OriginBranchPrefix.len .. ^1]
+  for name in @[originHead] & @GitDiffDefaultBranches:
+    if name in result.branches:
+      result.defaultBranch.references.add LocalBranchPrefix & name
+    if name in originBranches:
+      result.defaultBranch.references.add OriginBranchPrefix & name
+    if result.defaultBranch.references.len > 0:
+      result.defaultBranch.name = name
+      return
+
+proc resolveForkPoint(
+    root, revision: string,
+    defaultBranch: GitDiffDefaultBranch,
+    control: SharedPtr[GitDiffControl],
 ): tuple[commit, error: string] =
+  ## Find the best common ancestor of a revision and the default branch. The
+  ## default branch itself is compared with HEAD.
+  if defaultBranch.references.len == 0:
+    result.error =
+      "Could not find a main, master, or devel branch to locate the fork point."
+    return
+  let start =
+    if revision == LocalBranchPrefix & defaultBranch.name: "HEAD" else: revision
+  # With several refs, Git uses the newest ancestor shared with any of them, so
+  # an outdated local or origin branch doesn't move the fork point back.
+  let response = executeGit(
+    root, @["merge-base", "--end-of-options", start] & defaultBranch.references, control
+  )
+  if response.code == 0:
+    result.commit = response.output.strip()
+  else:
+    result.error =
+      "Could not find a common ancestor of " & start & " and " & defaultBranch.name &
+      ".\n" & response.output.strip()
+
+proc resolveDiffCommit(
+    root, revision: string,
+    defaultBranch: GitDiffDefaultBranch,
+    control: SharedPtr[GitDiffControl],
+): tuple[commit, error: string] =
+  let history = revision.splitHistoryRevision()
+  if history.suffix == GitDiffForkPointSuffix:
+    return resolveForkPoint(root, history.base, defaultBranch, control)
   let response = executeGit(
     root, ["rev-parse", "--verify", "--end-of-options", revision & "^{commit}"], control
   )
@@ -614,14 +700,9 @@ proc readGitDiff(
     elif hasHead:
       let commit = runGit(result.rootPath, ["rev-parse", "--short", "HEAD"])
       result.branch = "Detached HEAD · " & commit.output.strip()
-    let branches = runGit(
-      result.rootPath, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]
-    )
-    if branches.code == 0:
-      for branchName in branches.output.splitLines():
-        let name = branchName.strip()
-        if name.len > 0:
-          result.branches.add name
+    let (branches, defaultBranch) = readDiffBranches(result.rootPath, control)
+    result.branches = branches
+    result.defaultBranch = defaultBranch.name
     result.appendRevisionChoices()
     var comparisonRevision = "working-tree"
     if comparison.kind == gdckBranch:
@@ -648,16 +729,18 @@ proc readGitDiff(
           (comparison.toRevision.len == 0 and not comparison.toWorkingTree):
         result.errorMessage = "Select both Git revisions for comparison."
         return
-      let fromResult =
-        resolveDiffCommit(result.rootPath, comparison.fromRevision, control)
+      let fromResult = resolveDiffCommit(
+        result.rootPath, comparison.fromRevision, defaultBranch, control
+      )
       if fromResult.error.len > 0:
         result.errorMessage = fromResult.error
         return
       result.patchComparison.fromRevision = fromResult.commit
       var toRevision = "working-tree"
       if not comparison.toWorkingTree:
-        let toResult =
-          resolveDiffCommit(result.rootPath, comparison.toRevision, control)
+        let toResult = resolveDiffCommit(
+          result.rootPath, comparison.toRevision, defaultBranch, control
+        )
         if toResult.error.len > 0:
           result.errorMessage = toResult.error
           return
@@ -1423,14 +1506,19 @@ proc syncHistoryControl(
     workingTree = side == gdrsTo and panel.comparison.selectedToRevision().workingTree
   menu.clear()
   for choice in GitDiffHistoryChoices:
-    if choice.title == GitDiffTipTitle:
-      continue
     let item = newGitDiffHistoryMenuItem(panel, side, choice.title, choice.suffix)
-    item.enabled = enabled
+    item.enabled =
+      enabled and
+      (choice.suffix != GitDiffForkPointSuffix or panel.snapshot.defaultBranch.len > 0)
     if not workingTree and choice.suffix == selectedSuffix:
       item.state = nimkit.bsOn
       button.title = choice.title
     discard menu.add(item)
+  let forkPoint =
+    if panel.snapshot.defaultBranch.len > 0:
+      "\nFork point: the best common ancestor with " & panel.snapshot.defaultBranch
+    else:
+      ""
   if side == gdrsTo and panel.snapshot.source == gdsRepository:
     let item = newGitDiffHistoryMenuItem(
       panel, side, GitDiffWorkingTreeSymbol & " Working Tree", "", workingTree = true
@@ -1441,16 +1529,12 @@ proc syncHistoryControl(
     discard menu.add(item)
     button.enabled = true
     button.toolTip =
-      "End at the tip, an earlier commit (^, ~2, ~3), or the working tree (^*)"
+      "End at the latest commit (~0), an earlier commit (~1, ~2, ~3), " &
+      "or the working tree (^*)" & forkPoint
   else:
     button.enabled = enabled
-    button.toolTip = "Start at the tip or an earlier commit (^, ~2, ~3)"
-  let tip = newGitDiffHistoryMenuItem(panel, side, GitDiffTipTitle, "")
-  tip.enabled = enabled
-  if not workingTree and selectedSuffix.len == 0:
-    tip.state = nimkit.bsOn
-    button.title = GitDiffTipTitle
-  discard menu.add(tip)
+    button.toolTip =
+      "Start at the latest commit (~0) or an earlier commit (~1, ~2, ~3)" & forkPoint
 
 proc revisionTitle(panel: KosmoGitDiffPanel, revision: string): string =
   if panel.comparison.pullRequestRepository.len > 0:
@@ -1461,6 +1545,9 @@ proc revisionTitle(panel: KosmoGitDiffPanel, revision: string): string =
   for choice in panel.snapshot.revisions:
     if choice.revision == revision:
       return choice.title
+  let history = revision.splitHistoryRevision()
+  if history.suffix == GitDiffForkPointSuffix:
+    return panel.revisionTitle(history.base) & " " & GitDiffForkPointTitle
   if revision == "HEAD" and not panel.snapshot.hasHead:
     return "Empty Tree"
   revision
@@ -1507,6 +1594,7 @@ proc syncComparisonControls(panel: KosmoGitDiffPanel) =
   panel.toRevisionButton.title = toTitle
   panel.syncHistoryControl(panel.fromHistoryButton, gdrsFrom, panel.snapshot.hasHead)
   panel.syncHistoryControl(panel.toHistoryButton, gdrsTo, panel.snapshot.hasHead)
+  panel.needsLayout = true
   # Narrow selectors truncate long branch names, so the tooltip repeats them in full.
   let checkedOut =
     if panel.snapshot.branch.len > 0:
@@ -3014,6 +3102,7 @@ proc applyDiff(panel: KosmoGitDiffPanel, snapshot: GitDiffSnapshot) {.slot.} =
   ):
     panel.snapshot.branches = snapshot.branches
     panel.snapshot.revisions = snapshot.revisions
+    panel.snapshot.defaultBranch = snapshot.defaultBranch
     panel.syncComparisonControls()
     panel.updateLoading()
     panel.scheduleSectionLayout()
@@ -3302,6 +3391,7 @@ proc close*(panel: KosmoGitDiffPanel) {.slot.} =
     discard getCurrentSigilThread().pollAll(NonBlocking)
 
 proc historyControlWidth(button: nimkit.PopupMenuButton): float32 =
+  ## Fit the short choices, and grow only while a longer one is selected.
   var style = button.effectiveAppearance().resolveComboBoxStyle(
       nimkit.controlStyle(
         nimkit.srComboBox, id = button.styleId, classes = button.styleClasses
@@ -3310,7 +3400,8 @@ proc historyControlWidth(button: nimkit.PopupMenuButton): float32 =
   style.minSize.width = 0
   var width = nimkit.textNaturalSize(GitDiffWorkingTreeSymbol, style.text).width
   for choice in GitDiffHistoryChoices:
-    width = max(width, nimkit.textNaturalSize(choice.title, style.text).width)
+    if choice.suffix != GitDiffForkPointSuffix or choice.title == button.title:
+      width = max(width, nimkit.textNaturalSize(choice.title, style.text).width)
   let titleSize = nimkit.initSize(width, style.text.fontSize)
   style.comboBoxControlSize(titleSize).width + 2
 
@@ -3330,10 +3421,12 @@ protocol GitDiffLayout of nimkit.ViewLayoutProtocol:
           panel.revisionSeparator.sizeThatFits().width
         else:
           0.0'f32
-      historyWidth = panel.fromHistoryButton.historyControlWidth()
+      fromHistoryWidth = panel.fromHistoryButton.historyControlWidth()
+      toHistoryWidth = panel.toHistoryButton.historyControlWidth()
       historyGap = 4.0'f32
       comparisonMinimumWidth =
-        (96.0'f32 + historyWidth + historyGap) * 2 + separatorWidth + gap * 2
+        (96.0'f32 + historyGap) * 2 + fromHistoryWidth + toHistoryWidth + separatorWidth +
+        gap * 2
       actionContentWidth = 44.0'f32 * 3 + labelWidth + switchWidth
       actionGroupWidth = actionContentWidth + gap * 3 + labelGap
       wrapActions =
@@ -3349,11 +3442,12 @@ protocol GitDiffLayout of nimkit.ViewLayoutProtocol:
         145.0'f32,
         max(
           if stackRevisions:
-            comparisonWidth - historyWidth - historyGap - separatorWidth - gap
+            comparisonWidth - max(fromHistoryWidth, toHistoryWidth) - historyGap -
+              separatorWidth - gap
           else:
             (
-              comparisonWidth - historyWidth * 2 - historyGap * 2 - separatorWidth -
-              gap * 2
+              comparisonWidth - fromHistoryWidth - toHistoryWidth - historyGap * 2 -
+              separatorWidth - gap * 2
             ) * 0.5'f32,
           0,
         ),
@@ -3373,7 +3467,7 @@ protocol GitDiffLayout of nimkit.ViewLayoutProtocol:
       autoRefreshWidth = switchWidth * scale
       fromRevisionX = inset
       fromHistoryX = fromRevisionX + revisionWidth + historyGap
-      separatorX = fromHistoryX + historyWidth + gap
+      separatorX = fromHistoryX + fromHistoryWidth + gap
       toRevisionX =
         if stackRevisions:
           inset
@@ -3396,13 +3490,13 @@ protocol GitDiffLayout of nimkit.ViewLayoutProtocol:
         nimkit.rect(toRevisionX, toRevisionY, revisionWidth, 28)
       )
       panel.fromHistoryButton.setFrameFromLayout(
-        nimkit.rect(fromHistoryX, 8, historyWidth, 28)
+        nimkit.rect(fromHistoryX, 8, fromHistoryWidth, 28)
       )
       panel.revisionSeparator.setFrameFromLayout(
         nimkit.rect(separatorX, 8, separatorWidth, 28)
       )
       panel.toHistoryButton.setFrameFromLayout(
-        nimkit.rect(toHistoryX, toRevisionY, historyWidth, 28)
+        nimkit.rect(toHistoryX, toRevisionY, toHistoryWidth, 28)
       )
     panel.expandButton.setFrameFromLayout(
       nimkit.rect(expandX, actionY, actionWidth, 28)
