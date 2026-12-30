@@ -83,6 +83,8 @@ proc localAppTask(action: string) =
   var flags = (when defined(skipAtlas): " --skip-atlas" else: "")
   when defined(skipBuild):
     flags.add " --skip-build"
+  when defined(debugSymbols):
+    flags.add " --debug-symbols"
   exec(
     quoteShell(getCurrentCompilerExe()) &
       " r --skipParentCfg --hints:off --nimcache:deps/.nimcache/local-apps" &

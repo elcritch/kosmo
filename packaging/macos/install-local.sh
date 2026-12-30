@@ -23,6 +23,12 @@ require_commands() {
   done
 }
 
+sign_app() {
+  codesign --force --options runtime --sign - \
+    --entitlements packaging/macos/debug.entitlements "$1"
+  codesign --verify --deep --strict "$1"
+}
+
 build_bundle() (
   require_commands nim git awk xcrun nm plutil codesign
   version="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' kosmo.nimble)"
@@ -92,9 +98,7 @@ build_bundle() (
     awk '$NF == "_backtrace_create_state" { found = 1 } END { exit !found }'
   "$app_path/Contents/MacOS/kosmo" --help >/dev/null
   plutil -lint "$app_path/Contents/Info.plist"
-  codesign --force --options runtime --sign - \
-    --entitlements packaging/macos/debug.entitlements "$app_path"
-  codesign --verify --deep --strict "$app_path"
+  sign_app "$app_path"
   "$app_path/Contents/MacOS/kosmo" --help >/dev/null
 
   rm -rf "$built_app" "$built_symbols"
@@ -107,10 +111,12 @@ build_bundle() (
 action=""
 skip_atlas=0
 nimkit_dynlib=0
+debug_symbols=0
 for arg in "$@"; do
   case "$arg" in
     --skip-atlas) skip_atlas=1 ;;
     --nimkit-dynlib) nimkit_dynlib=1 ;;
+    --debug-symbols) debug_symbols=1 ;;
     build|install)
       if [[ -n "$action" ]]; then
         echo 'install-local.sh: choose only one action' >&2
@@ -119,7 +125,7 @@ for arg in "$@"; do
       action="$arg"
       ;;
     *)
-      echo 'Usage: install-local.sh [build|install] [--skip-atlas]' >&2
+      echo 'Usage: install-local.sh [build|install] [--skip-atlas] [--debug-symbols]' >&2
       exit 1
       ;;
   esac
@@ -146,6 +152,10 @@ esac
 require_commands codesign ditto
 if [[ ! -d "$built_app" ]]; then
   echo "install-local.sh: missing $built_app; run nim build_kosmo first" >&2
+  exit 1
+fi
+if [[ "$debug_symbols" == 1 && ! -d "$built_symbols" ]]; then
+  echo "install-local.sh: missing $built_symbols; run nim build_kosmo first" >&2
   exit 1
 fi
 install_dir="${KOSMO_INSTALL_DIR:-$HOME/Applications}"
@@ -186,6 +196,11 @@ mkdir -p "$install_dir" "$bin_dir"
 staged_app="$install_dir/.Kosmo.app.install.$$"
 staged_command="$bin_dir/.kosmo.install.$$"
 ditto "$built_app" "$staged_app"
+if [[ "$debug_symbols" == 1 ]]; then
+  # Stack traces only find symbols beside the executable.
+  ditto "$built_symbols" "$staged_app/Contents/MacOS/kosmo.dSYM"
+  sign_app "$staged_app"
+fi
 codesign --verify --deep --strict "$staged_app"
 "$staged_app/Contents/MacOS/kosmo" --help >/dev/null
 

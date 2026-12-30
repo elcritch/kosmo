@@ -7,8 +7,9 @@
   bar is inside the window, as on Linux and Windows.
 - FreeBSD releases have a separate debug symbols download, as on the other
   platforms, which makes the app download smaller.
-- `nim build_kosmo` and `nim install_kosmo` keep debug symbols out of the app.
-  They are in `build/kosmo/` instead.
+- `nim install_kosmo` no longer installs debug symbols, which stay in
+  `build/kosmo/`. Use `nim -d:debugSymbols install_kosmo` to include them for
+  detailed stack traces.
 
 ## 1.3.0
 

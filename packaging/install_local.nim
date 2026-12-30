@@ -256,13 +256,16 @@ proc build(buildDir: string, forRelease = false) =
   else:
     raise newException(IOError, "unsupported OS: " & hostOS)
 
-proc install(buildDir: string) =
+proc install(buildDir: string, debugSymbols: bool) =
   let buildFirst = "run nim build_kosmo first"
   when defined(macosx):
     let builtBundle = buildDir / (app.name & ".app")
     if not dirExists(builtBundle):
       raise newException(IOError, "missing " & builtBundle & "; " & buildFirst)
-    run("bash", ["packaging/macos/install-local.sh", "install"])
+    var args = @["packaging/macos/install-local.sh", "install"]
+    if debugSymbols:
+      args.add "--debug-symbols"
+    run("bash", args)
   elif defined(linux) or defined(bsd) or defined(windows):
     let
       binary = buildDir / addFileExt(app.command, ExeExt)
@@ -287,6 +290,10 @@ proc install(buildDir: string) =
         installDirectory(app.command.toUpperAscii() & "_INSTALL_DIR", defaultDir)
       installed = installDir / binary.extractFilename
       installedLibrary = installDir / libraryName
+      symbols = binary & ".debug"
+      installedSymbols = installed & ".debug"
+    if debugSymbols and not fileExists(symbols):
+      raise newException(IOError, "missing " & symbols & "; " & buildFirst)
     let builtDocs = buildDir / "notices"
     let docs =
       installDirectory("KOSMO_DOC_DIR", installDataDirectory() / "doc" / app.command)
@@ -300,6 +307,11 @@ proc install(buildDir: string) =
     if not fileExists(installedLibrary):
       replaceFile(library, installedLibrary)
     replaceFile(binary, installed)
+    if debugSymbols:
+      replaceFile(symbols, installedSymbols)
+    else:
+      # Symbols from an earlier install don't match this executable.
+      removeFile(installedSymbols)
     echo "Installed ", installed
     when defined(windows):
       installWindowsShortcut(installed)
@@ -367,7 +379,7 @@ proc buildKosmo(buildRoot: string, skipAtlas: bool) =
     run("nim", ["buildDynlib"])
   build(buildRoot / app.command)
 
-proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild: bool) =
+proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild, debugSymbols: bool) =
   # Hold the workspace lock while publishing or reading app artifacts.
   createDir(buildRoot)
   let lockPath = buildRoot / ".local-apps.lock"
@@ -402,18 +414,19 @@ proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild: bool) =
   if not skipBuild:
     buildKosmo(buildRoot, skipAtlas)
   if action == "install":
-    install(buildRoot / app.command)
+    install(buildRoot / app.command, debugSymbols)
 
 when isMainModule:
   if paramCount() == 1 and paramStr(1) == "release":
     build(absolutePath("build/release"), forRelease = true)
     quit(QuitSuccess)
   const usage =
-    "Usage: install_local build|install [--skip-atlas] [--skip-build (install only)]"
+    "Usage: install_local build|install [--skip-atlas] " &
+    "[--skip-build] [--debug-symbols] (the last two for install only)"
   if paramCount() < 1 or paramStr(1) notin ["build", "install"]:
     quit(usage, QuitFailure)
   let action = paramStr(1)
-  var skipAtlas, skipBuild: bool
+  var skipAtlas, skipBuild, debugSymbols: bool
   for index in 2 .. paramCount():
     case paramStr(index)
     of "--skip-atlas":
@@ -422,9 +435,13 @@ when isMainModule:
       if action != "install":
         quit(usage, QuitFailure)
       skipBuild = true
+    of "--debug-symbols":
+      if action != "install":
+        quit(usage, QuitFailure)
+      debugSymbols = true
     else:
       quit(usage, QuitFailure)
   try:
-    runKosmoTask(action, absolutePath("build"), skipAtlas, skipBuild)
+    runKosmoTask(action, absolutePath("build"), skipAtlas, skipBuild, debugSymbols)
   except CatchableError as error:
     quit(action & "_kosmo: " & error.msg, QuitFailure)
