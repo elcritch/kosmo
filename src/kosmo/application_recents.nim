@@ -41,7 +41,7 @@ proc openRecentProject*(
     if not active.isNil:
       active.statusLabel.text = "Folder not found: " & path
 
-proc syncRecentProjects(source: KosmoRecentProjectsSource, menu: nimkit.Menu) =
+proc syncRecentProjects(source: KosmoRecentProjectsSource, menu: Menu) =
   if source.manager.isNil:
     return
   let
@@ -49,34 +49,32 @@ proc syncRecentProjects(source: KosmoRecentProjectsSource, menu: nimkit.Menu) =
     titles = projects.recentProjectTitles()
   menu.clear()
   for index, path in projects:
-    let item = nimkit.newMenuItem(
-      titles[index], nimkit.actionSelector(sig"kosmo.openRecentProject")
-    )
+    let item = newMenuItem(titles[index], actionSelector(sig"kosmo.openRecentProject"))
     item.validates = false
-    item.target = nimkit.newActionTarget(item.action, source, path) do(
-      source: KosmoRecentProjectsSource, path: string, sender: nimkit.DynamicAgent
+    item.target = newActionTarget(item.action, source, path) do(
+      source: KosmoRecentProjectsSource, path: string, sender: DynamicAgent
     ):
       if not source.manager.isNil:
         source.manager{}.openRecentProject(path)
     discard menu.add(item)
   if projects.len > 0:
     menu.addSeparator()
-  let clear = nimkit.newMenuItem(
+  let clear = newMenuItem(
     if projects.len > 0: "Clear Recent Projects" else: "No Recent Projects",
-    nimkit.actionSelector(sig"kosmo.clearRecentProjects"),
+    actionSelector(sig"kosmo.clearRecentProjects"),
   )
   clear.validates = false
   clear.enabled = projects.len > 0
-  clear.target = nimkit.newActionTarget(clear.action, source) do(
-    source: KosmoRecentProjectsSource, sender: nimkit.DynamicAgent
+  clear.target = newActionTarget(clear.action, source) do(
+    source: KosmoRecentProjectsSource, sender: DynamicAgent
   ):
     if not source.manager.isNil:
       source.manager{}.clearRecentProjects()
   discard menu.add(clear)
 
-protocol KosmoRecentProjectsMenu of nimkit.MenuDelegateProtocol:
-  method menuWillOpen(source: KosmoRecentProjectsSource, menu: nimkit.DynamicAgent) =
-    source.syncRecentProjects(nimkit.Menu(menu))
+protocol KosmoRecentProjectsMenu of MenuDelegateProtocol:
+  method menuWillOpen(source: KosmoRecentProjectsSource, menu: DynamicAgent) =
+    source.syncRecentProjects(Menu(menu))
 
 proc installRecentProjectsMenu(manager: KosmoWindowManager) =
   ## Add the menu between Edit and Window, or let `manager` fill the existing one.
@@ -88,13 +86,13 @@ proc installRecentProjectsMenu(manager: KosmoWindowManager) =
       return
   let
     source = KosmoRecentProjectsSource()
-    menu = nimkit.newMenu("Recent Projects")
-    recentItem = nimkit.newMenuItem("Recent Projects")
+    menu = newMenu("Recent Projects")
+    recentItem = newMenuItem("Recent Projects")
     items = mainMenu.items()
   source.manager.target = manager
-  nimkit.initResponder(source)
+  initResponder(source)
   discard source.withProtocol(KosmoRecentProjectsMenu)
-  menu.delegate = nimkit.Responder(source)
+  menu.delegate = Responder(source)
   source.syncRecentProjects(menu)
   recentItem.identifier = KosmoRecentProjectsMenuIdentifier
   recentItem.submenu = menu
