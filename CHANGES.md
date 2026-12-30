@@ -9,9 +9,9 @@
   bar is inside the window, as on Linux and Windows.
 - FreeBSD releases have a separate debug symbols download, as on the other
   platforms, which makes the app download smaller.
-- `nim build_kosmo` and `nim install_kosmo` omit debug symbols by default. Add
-  `-d:compactDebugSymbols` for source lines in smaller symbol files or
-  `-d:debugSymbols` for full debugger information.
+- Local builds and installs include compact symbols for backtraces by default.
+  Use `-d:debugSymbols` for full debugger information or `-d:noDebugSymbols`
+  to omit symbols.
 
 ## 1.3.0
 

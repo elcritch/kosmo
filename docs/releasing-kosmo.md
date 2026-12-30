@@ -104,15 +104,16 @@ as the app archive. It contains the debug information for Kosmo. Both downloads 
   GDB finds them via the executable's GNU debug link. The Windows builds use
   MinGW DWARF symbols.
 
-`nim build_kosmo` and `nim install_kosmo` omit debug symbols by default. Choose
-one flag with either task to generate them:
+`nim build_kosmo` and `nim install_kosmo` generate compact symbols by default.
+They retain source locations for backtraces and omit detailed local variables
+and types. Builds leave `kosmo.dSYM` or a `.debug` file in `build/kosmo/`.
+Installation places it beside the executable.
 
-- `-d:compactDebugSymbols` keeps source locations for stack traces in smaller
-  symbol files with Clang or GCC. It omits local variable details.
-- `-d:debugSymbols` keeps full native debug information for debugger sessions.
+- Use `nim -d:debugSymbols build_kosmo` for full debugger information.
+- Use `nim -d:noDebugSymbols build_kosmo` to skip symbols for a smaller install.
 
-Both modes leave `kosmo.dSYM` or a `.debug` file in `build/kosmo/`.
-`install_kosmo` also installs the symbols beside the executable.
+These flags also work with `install_kosmo` and direct `nim c` builds.
+When installing with `-d:skipBuild`, use the same symbol option as the build.
 
 Without the symbols, Kosmo's own stack traces can be empty. They need
 `kosmo.dSYM` or the `.debug` file beside the executable. System crash reports

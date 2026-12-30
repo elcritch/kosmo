@@ -156,14 +156,14 @@ type DebugSymbols = enum
   compactSymbols
 
 const debugSymbolFlags: array[DebugSymbols, string] =
-  ["", "--debug-symbols", "--compact-debug-symbols"]
+  ["--no-debug-symbols", "--debug-symbols", ""]
 
-proc build(buildDir: string, forRelease = false, debugSymbols = noSymbols) =
+proc build(buildDir: string, forRelease = false, debugSymbols = compactSymbols) =
   echo "Building ", app.name
   when defined(macosx):
     if not forRelease:
       var args = @["packaging/macos/install-local.sh", "build", "--nimkit-dynlib"]
-      if debugSymbols != noSymbols:
+      if debugSymbols != compactSymbols:
         args.add debugSymbolFlags[debugSymbols]
       run("bash", args)
       return
@@ -217,11 +217,11 @@ proc build(buildDir: string, forRelease = false, debugSymbols = noSymbols) =
     case debugSymbols
     of noSymbols:
       # The linker also drops debug information from the C libraries it adds.
-      flags.add ["--debugger:off", "--passL:-Wl,--strip-debug"]
+      flags.add ["-d:noDebugSymbols", "--passL:-Wl,--strip-debug"]
     of fullSymbols:
-      flags.add "--debugger:native"
+      flags.add ["--debugger:native", "-d:debugSymbols"]
     of compactSymbols:
-      flags.add ["--debugger:native", "-d:compactDebugSymbols"]
+      flags.add "--debugger:native"
   flags.add ["--nimcache:" & cacheDir, "--out:" & binary]
   var library: string
   let builtLibrary = nimkitBuild / nimkitLibraryName
@@ -268,11 +268,12 @@ proc build(buildDir: string, forRelease = false, debugSymbols = noSymbols) =
     copyFile("deps/harfnim/LICENSE", docs / "text-library-licenses" / "harfnim.txt")
     let builtBinary = buildDir / binary.extractFilename
     moveFile(binary, builtBinary)
-    if debugSymbols != noSymbols:
-      splitDebugSymbols(builtBinary)
-    elif not forRelease:
-      # Symbols from an earlier build don't match this executable.
-      removeFile(builtBinary & ".debug")
+    # Release workflows split the symbols when they package the binaries.
+    if not forRelease:
+      if debugSymbols != noSymbols:
+        splitDebugSymbols(builtBinary)
+      else:
+        removeFile(builtBinary & ".debug")
     if library.len > 0 and not forRelease:
       writeFile(buildDir / "nimkit-library.txt", library.extractFilename & "\n")
     echo "Built ", builtBinary
@@ -286,7 +287,7 @@ proc install(buildDir: string, debugSymbols: DebugSymbols) =
     if not dirExists(builtBundle):
       raise newException(IOError, "missing " & builtBundle & "; " & buildFirst)
     var args = @["packaging/macos/install-local.sh", "install"]
-    if debugSymbols != noSymbols:
+    if debugSymbols != compactSymbols:
       args.add debugSymbolFlags[debugSymbols]
     run("bash", args)
   elif defined(linux) or defined(bsd) or defined(windows):
@@ -450,12 +451,12 @@ when isMainModule:
     quit(QuitSuccess)
   const usage =
     "Usage: install_local build|install [--skip-atlas] " &
-    "[--debug-symbols|--compact-debug-symbols] [--skip-build (install only)]"
+    "[--debug-symbols|--no-debug-symbols] [--skip-build (install only)]"
   if paramCount() < 1 or paramStr(1) notin ["build", "install"]:
     quit(usage, QuitFailure)
   let action = paramStr(1)
   var skipAtlas, skipBuild: bool
-  var debugSymbols = noSymbols
+  var debugSymbols = compactSymbols
   for index in 2 .. paramCount():
     case paramStr(index)
     of "--skip-atlas":
@@ -464,10 +465,9 @@ when isMainModule:
       if action != "install":
         quit(usage, QuitFailure)
       skipBuild = true
-    of "--debug-symbols", "--compact-debug-symbols":
-      let mode =
-        (if paramStr(index) == "--debug-symbols": fullSymbols else: compactSymbols)
-      if debugSymbols notin {noSymbols, mode}:
+    of "--debug-symbols", "--no-debug-symbols":
+      let mode = (if paramStr(index) == "--debug-symbols": fullSymbols else: noSymbols)
+      if debugSymbols notin {compactSymbols, mode}:
         quit(usage, QuitFailure)
       debugSymbols = mode
     else:
