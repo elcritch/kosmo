@@ -44,6 +44,8 @@ type KosmoConfig* = object ## User choices persisted by the standalone editor.
     ## Whether Option/Alt sends the terminal Meta modifier.
   fileTreeIndentation*: float32 = DefaultFileTreeIndentation
     ## Horizontal spacing in points for each file-tree level; zero removes indentation.
+  checkForUpdates*: bool = true
+    ## Look for a newer release at startup in installer-managed builds.
   justifyMarkdown*: bool
     ## Justify Markdown paragraphs with optimal (Knuth-Plass) line breaking.
   remoteProjects*: Table[string, seq[RemoteProject]]

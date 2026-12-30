@@ -62,6 +62,7 @@ suite "Kosmo settings":
       KosmoNimdexSettingsTabIdentifier, KosmoTerminalSettingsTabIdentifier,
       KosmoShortcutsSettingsTabIdentifier, KosmoMoeThemesSettingsTabIdentifier,
       KosmoTextMateGrammarsSettingsTabIdentifier, KosmoMarkdownSettingsTabIdentifier,
+      KosmoUpdatesSettingsTabIdentifier,
     ]:
       require settingsTabs.selectPage(identifier)
       settingsPanel.contentView().layoutSubtreeIfNeeded()

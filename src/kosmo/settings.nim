@@ -30,6 +30,8 @@ const
   KosmoMarkdownSettingsTabIdentifier* = "kosmo.settings.markdown"
   KosmoAppearanceSettingsTabIdentifier* = nimkit.SettingsAppearanceTabIdentifier
   KosmoTypographySettingsTabIdentifier* = nimkit.SettingsTypographyTabIdentifier
+  KosmoUpdatesSettingsTabIdentifier* = "kosmo.settings.updates"
+  KosmoCheckForUpdatesIdentifier* = "kosmo.settings.updates.automatic"
   KosmoJustifyMarkdownIdentifier* = "kosmo.settings.markdown.justify"
   KosmoJustifyMarkdownAction* = "kosmo.justifyMarkdownChanged"
   KosmoPreferEditorPanesIdentifier* = "kosmo.settings.terminal.preferEditorPanes"
@@ -138,7 +140,9 @@ type
     xWindow: nimkit.Panel
     xContentView: nimkit.View
     xFirstResponder: nimkit.Responder
+    xChecksForUpdatesButton: nimkit.Button
     xPreferEditorPanesButton: nimkit.Button
+    xChecksForUpdatesHandler: proc(enabled: bool) {.closure.}
     xPreferEditorPanesHandler: proc(enabled: bool) {.closure.}
     xOptionAsMetaButton: nimkit.Button
     xOptionAsMetaHandler: KosmoOptionAsMetaHandler
@@ -954,6 +958,15 @@ proc `preferEditorPanes=`*(settings: KosmoSettingsWindow, enabled: bool) =
   if not settings.isNil:
     settings.xPreferEditorPanesButton.state = if enabled: nimkit.bsOn else: nimkit.bsOff
 
+proc checksForUpdates*(settings: KosmoSettingsWindow): bool =
+  ## Return the automatic update check shown in settings.
+  not settings.isNil and settings.xChecksForUpdatesButton.state == nimkit.bsOn
+
+proc `checksForUpdates=`*(settings: KosmoSettingsWindow, enabled: bool) =
+  ## Update the automatic update check shown in settings.
+  if not settings.isNil:
+    settings.xChecksForUpdatesButton.state = if enabled: nimkit.bsOn else: nimkit.bsOff
+
 proc optionAsMeta*(settings: KosmoSettingsWindow): bool =
   ## Return the current terminal Option/Alt-as-Meta selection.
   not settings.isNil and settings.xOptionAsMetaButton.state == nimkit.bsOn
@@ -1219,6 +1232,8 @@ proc newKosmoSettingsWindow*(
     optionAsMetaHandler: KosmoOptionAsMetaHandler = nil,
     terminalLinksEnabled = true,
     terminalLinksHandler: KosmoTerminalLinksHandler = nil,
+    checksForUpdates = true,
+    checksForUpdatesHandler: proc(enabled: bool) {.closure.} = nil,
     justifyMarkdown = false,
     justifyMarkdownTarget: nimkit.ActionAdapter = nil,
     terminalInputPolicy = KosmoTerminalInputPolicy.Hybrid,
@@ -1264,6 +1279,7 @@ proc newKosmoSettingsWindow*(
       nimkit.newPanel("Install grammars", nimkit.rect(180, 160, 700, 420)),
     xContentView: nimkit.newView(),
     xPreferEditorPanesHandler: preferEditorPanesHandler,
+    xChecksForUpdatesHandler: checksForUpdatesHandler,
     xOptionAsMetaHandler: optionAsMetaHandler,
     xTerminalLinksHandler: terminalLinksHandler,
     xTerminalInputPolicyHandler: terminalInputPolicyHandler,
@@ -1315,6 +1331,8 @@ proc newKosmoSettingsWindow*(
     textMateGrammarsPage = newSettingsPage()
     markdownPage = newSettingsPage()
     justifyMarkdownButton = nimkit.newCheckBox("Justify paragraphs")
+    updatesPage = newSettingsPage()
+    checksForUpdatesButton = nimkit.newCheckBox("Automatically check for updates")
     grammarInstallerPage = newSettingsPage()
     grammarInstallerButtons = nimkit.newStackView(nimkit.laHorizontal)
     installMoreGrammars = nimkit.newButton("Install more…")
@@ -1361,6 +1379,7 @@ proc newKosmoSettingsWindow*(
     vscodeGrammarSearchAction = nimkit.actionSelector(sig"kosmo.searchVscodeGrammars")
     vscodeGrammarInstallAction = nimkit.actionSelector(sig"kosmo.installVscodeGrammar")
   result.xPreferEditorPanesButton = preferEditorPanesButton
+  result.xChecksForUpdatesButton = checksForUpdatesButton
   result.xOptionAsMetaButton = optionButton
   result.xTerminalLinksButton = terminalLinksButton
   result.xJustifyMarkdownButton = justifyMarkdownButton
@@ -1531,6 +1550,24 @@ proc newKosmoSettingsWindow*(
     nimkit.newLabel("Headings, lists, tables, and code stay left aligned."),
   )
   markdownPage.stack.addFlexibleSpacer()
+
+  checksForUpdatesButton.identifier = KosmoCheckForUpdatesIdentifier
+  checksForUpdatesButton.accessibilityLabel = "Automatically check for updates"
+  settings.checksForUpdates = checksForUpdates
+  checksForUpdatesButton.target = nimkit.newActionTarget(
+    nimkit.actionSelector(sig"kosmo.checksForUpdatesChanged"), settings
+  ) do(settings: KosmoSettingsWindow, sender: DynamicAgent):
+    if not settings.xChecksForUpdatesHandler.isNil:
+      settings.xChecksForUpdatesHandler(settings.checksForUpdates())
+  checksForUpdatesButton.action =
+    nimkit.actionSelector(sig"kosmo.checksForUpdatesChanged")
+  updatesPage.stack.addArrangedSubview(
+    nimkit.newHeadingLabel("Updates"),
+    checksForUpdatesButton,
+    nimkit.newLabel("Kosmo asks GitHub for a newer release each time it starts."),
+    nimkit.newLabel("It always asks before installing one."),
+  )
+  updatesPage.stack.addFlexibleSpacer()
 
   shortcutProfileChoice.identifier = KosmoShortcutProfileIdentifier
   shortcutProfileChoice.accessibilityLabel = "Shortcut profile"
@@ -1911,6 +1948,11 @@ proc newKosmoSettingsWindow*(
   )
   discard tabs.add(
     nimkit.newTabViewItem("LSP", nimdexPage.view, KosmoNimdexSettingsTabIdentifier)
+  )
+  discard tabs.add(
+    nimkit.newTabViewItem(
+      "Updates", updatesPage.view, KosmoUpdatesSettingsTabIdentifier
+    )
   )
   layout.spacing = 12.0
   layout.alignment = nimkit.svaFill

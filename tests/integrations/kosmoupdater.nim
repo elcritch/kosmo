@@ -1,6 +1,7 @@
 ## Update checks use bounded background processes and deliver on the owner thread.
 when defined(posix):
-  import std/[monotimes, os, osproc, posix, strutils, tempfiles, times, unittest]
+  import
+    std/[monotimes, options, os, osproc, posix, strutils, tempfiles, times, unittest]
   import sigils/threads
   import pkg/kosmo/updater
 
@@ -148,7 +149,14 @@ exec sleep 30
             archiveName = "kosmo-freebsd-amd64.tar.gz"
             relativeBinary = "kosmo"
         let archive = root / archiveName
-        writeFile(payload / relativeBinary, "new Kosmo executable\n")
+        # Stands in for Kosmo and records how the updater relaunched it.
+        let
+          relaunched = root / "relaunched"
+          executable =
+            "#!/bin/sh\n{ printf '%s\\n' \"$1\" \"$2\" \"version=$KOSMO_VERSION\"; " &
+            "cat \"$3\"; } > " & quoteShell(relaunched & ".tmp") & "\nmv " &
+            quoteShell(relaunched & ".tmp") & " " & quoteShell(relaunched) & "\n"
+        writeFile(payload / relativeBinary, executable)
         setFilePermissions(
           payload / relativeBinary, {fpUserRead, fpUserWrite, fpUserExec}
         )
@@ -221,14 +229,16 @@ exec sleep 30
         check readFile(statusPath).strip() == "0"
         let installedBinary = installation / relativeBinary
         require fileExists(installedBinary)
-        check readFile(installedBinary) == "new Kosmo executable\n"
+        check readFile(installedBinary) == executable
+        check not fileExists(relaunched)
         when not defined(macosx):
           check readFile(installation / "libmerenda_nimkit.so") ==
             "matching NimKit library\n"
         check fileExists(installation / ".kosmo-update")
 
         # A corrupt download must leave the installed executable and library intact.
-        writeFile(installedBinary, "preserved executable\n")
+        let preserved = executable & "# preserved\n"
+        writeFile(installedBinary, preserved)
         when not defined(macosx):
           writeFile(installation / "libmerenda_nimkit.so", "preserved library\n")
         writeFile(checksums, repeat('0', 64) & "  " & archiveName & "\n")
@@ -241,6 +251,7 @@ exec sleep 30
           "v9.9.9",
           configDirectory,
           nextParent.processID(),
+          reopen = some(@[@["/work/my project"]]),
         )
         defer:
           rejected.stopAndReap()
@@ -249,6 +260,10 @@ exec sleep 30
         check rejected.waitForExit() != 0
         require fileExists(statusPath)
         check readFile(statusPath).strip() != "0"
-        check readFile(installedBinary) == "preserved executable\n"
+        check readFile(installedBinary) == preserved
+        # The previous version still reopens the windows and reports the failure.
+        require fileExists(relaunched)
+        check readFile(relaunched) ==
+          "--bg\n--reopen\nversion=\n[[\"/work/my project\"]]"
         when not defined(macosx):
           check readFile(installation / "libmerenda_nimkit.so") == "preserved library\n"

@@ -115,8 +115,17 @@ For an SSH host, run `sh install_remote.sh` to install just the helper in
 Run it again to upgrade the helper. See [SSH setup](agent-sessions.md#prepare-the-host).
 
 Kosmo checks GitHub for newer stable releases in the background when started
-from an installer-managed release. When an update is available, it asks whether
-to install it after Kosmo exits. The update uses the installer embedded in the
+from an installer-managed release. Turn this off with **Automatically check for
+updates** in Kosmo Settings → Updates. When an update is available, it offers:
+
+- **Install Now and Relaunch** quits Kosmo, after reviewing unsaved changes,
+  installs the release, and reopens the folders and files of each window.
+  Terminals and running chats close. If the installation fails, the previous
+  version reopens and reports it.
+- **Install on Exit** installs it after you quit Kosmo.
+- **Later** asks again the next time Kosmo starts.
+
+The update uses the installer embedded in the
 running release, downloads the chosen release archive and checksums, and verifies
 the SHA-256 checksum before installation. It preserves the installer-selected
 location. Source builds are not updated.

@@ -1,5 +1,5 @@
 ## Reviewing unsaved editors before Kosmo quits.
-import std/[monotimes, os, strutils, tempfiles, unittest]
+import std/[monotimes, options, os, strutils, tempfiles, unittest]
 
 import merenda/nimkit
 import kosmo
@@ -432,3 +432,79 @@ suite "Kosmo unsaved editor reviews":
     check frontend.editorView.editor.tabs()[0].modified
     check frontend.editorView.editor.bufferText(frontend.editorView.editor.tabs()[0].id) ==
       some("still unsaved")
+
+suite "Kosmo update offers":
+  setup:
+    let
+      root = expandFilename(createTempDir("kosmo-update-offer-", ""))
+      path = root / "open.txt"
+      app = newApplication("Kosmo Update Offer")
+      manager = newKosmoWindowManager(app)
+      frontend = newKosmoApplication(manager, root, monitorsGitStatus = false)
+    defer:
+      manager.close()
+      removeDir(root)
+    writeFile(path, "original")
+    frontend.presentFrontend()
+    require frontend.openPath(path)
+    var installs: seq[Option[seq[seq[string]]]]
+    let record = proc(reopen: Option[seq[seq[string]]]) =
+      installs.add reopen
+    require manager.presentUpdateOffer("v9.9.9", record)
+    let offer = app.modalSession()
+    require not offer.isNil
+
+  test "installing now quits and reopens the window's folder and files":
+    check offer.window.clickModalButton("Install Now and Relaunch")
+    check app.isTerminating()
+    require installs.len == 1
+    check installs[0] == some(@[@[root, path]])
+
+  test "installing on exit keeps Kosmo open":
+    check offer.window.clickModalButton("Install on Exit")
+    check app.modalSession().isNil
+    check not app.isTerminating()
+    check installs == @[none(seq[seq[string]])]
+
+  test "declining an update installs nothing":
+    check offer.window.clickModalButton("Later")
+    check app.modalSession().isNil
+    check not app.isTerminating()
+    check installs.len == 0
+
+  test "cancelling the unsaved changes review cancels the relaunch":
+    frontend.typeIntoActiveEditor("!")
+    check offer.window.clickModalButton("Install Now and Relaunch")
+    require not app.modalSession().isNil
+    check app.modalSession().window.title == "Unsaved Changes"
+    check installs.len == 0
+    check app.modalSession().window.clickModalButton("Cancel")
+    check not app.isTerminating()
+    check installs.len == 0
+
+  test "saving during the review continues the relaunch":
+    frontend.typeIntoActiveEditor("!")
+    check offer.window.clickModalButton("Install Now and Relaunch")
+    require not app.modalSession().isNil
+    check app.modalSession().window.clickModalButton("Save")
+    check app.isTerminating()
+    check installs == @[some(@[@[root, path]])]
+    check readFile(path).strip() == "original!"
+
+  test "the offer shows its full labels in every theme":
+    check offer.window.clickModalButton("Later")
+    for theme in SettingsTheme:
+      checkpoint theme.themeIdentifier()
+      frontend.window.setAppearance(
+        initAppearance(initThemeByName(theme.themeIdentifier()))
+      )
+      require manager.presentUpdateOffer("v10.10.10", record)
+      let window = app.modalSession().window
+      for title in ["Install Now and Relaunch", "Install on Exit", "Later"]:
+        let button = window.contentView().buttonWithTitle(title)
+        require not button.isNil
+        check button.frame().size.width >= button.fittingSize().width
+        check button.pointToWindow(initPoint(button.bounds().size.width, 0)).x <=
+          window.frame().size.width
+      check window.clickModalButton("Later")
+    check installs.len == 0

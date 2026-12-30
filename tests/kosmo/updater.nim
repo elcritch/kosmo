@@ -1,7 +1,7 @@
 ## Release selection and installer ownership for Kosmo's update checks.
-import std/[os, tempfiles, unittest]
+import std/[json, os, tempfiles, unittest]
 
-import pkg/kosmo/updater
+import pkg/kosmo/[cli, updater]
 
 suite "Kosmo updater":
   test "only newer stable release tags are offered":
@@ -69,3 +69,21 @@ suite "Kosmo updater":
     check consumeKosmoUpdateFailure(root) == ""
     writeFile(root / "kosmo" / "update.status", "0\n")
     check consumeKosmoUpdateFailure(root) == ""
+
+  test "saved windows reopen once without missing paths":
+    let root = createTempDir("kosmo-reopen-test-", "")
+    defer:
+      removeDir(root)
+    let list = root / "windows.json"
+    writeFile(root / "a file.txt", "")
+    writeFile(
+      list,
+      $(%*[[root, root / "a file.txt", root / "missing"], [root / "missing"], [root]]),
+    )
+    check takeKosmoReopenPaths(list) == @[@[root, root / "a file.txt"], @[root]]
+    check not fileExists(list)
+    check takeKosmoReopenPaths(list).len == 0
+    let commandLine = parseKosmoCommandLine(["--bg", "--reopen", list])
+    check commandLine.background
+    check commandLine.reopenPath == list
+    check commandLine.errors.len == 0

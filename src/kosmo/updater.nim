@@ -1,6 +1,6 @@
 ## Background release checks and deferred updates for installer-managed Kosmo builds.
 
-import std/[atomics, json, os, osproc, strtabs, strutils, tempfiles]
+import std/[atomics, json, options, os, osproc, strtabs, strutils, tempfiles]
 import thetos/sharedptr
 
 import sigils/[core, threadProxies, threads]
@@ -207,13 +207,50 @@ proc bashExecutable(): string =
 proc canInstallKosmoUpdate*(): bool =
   bashExecutable().len > 0
 
+proc kosmoExecutable(install: KosmoUpdateInstall): string =
+  when defined(macosx):
+    install.directory / "Kosmo.app" / "Contents" / "MacOS" / "kosmo"
+  else:
+    install.directory / addFileExt("kosmo", ExeExt)
+
+proc writeKosmoReopenPaths(windows: seq[seq[string]]): string =
+  let (file, path) = createTempFile("kosmo-reopen-", ".json")
+  defer:
+    file.close()
+  file.write($(%windows))
+  path
+
+proc takeKosmoReopenPaths*(path: string): seq[seq[string]] =
+  ## Read and remove the windows saved for a relaunch, skipping missing paths.
+  try:
+    let node = parseJson(readFile(path))
+    removeFile(path)
+    for window in node:
+      var paths: seq[string]
+      for item in window:
+        let path = item.getStr()
+        if fileExists(path) or dirExists(path):
+          paths.add path
+      if paths.len > 0:
+        result.add paths
+  except CatchableError:
+    discard
+
+const InstallerVariables = [
+  "KOSMO_VERSION", "KOSMO_GITHUB_REPO", "KOSMO_RELEASE_BASE_URL", "KOSMO_INSTALL_DIR",
+  "KOSMO_BIN_DIR",
+]
+
 proc startKosmoUpdate*(
     install: KosmoUpdateInstall,
     version: string,
     configDirectory = getConfigDir(),
     parentProcessId = getCurrentProcessId(),
+    reopen = none(seq[seq[string]]),
 ): Process =
   ## Start a helper that waits for the parent before running the verified installer.
+  ## With `reopen`, it then starts Kosmo with those windows, even if the
+  ## installation failed, so that the previous version reports the failure.
   ## The caller owns the returned process handle.
   if install.directory.len == 0 or versionParts(version).len != 3 or parentProcessId <= 0:
     raise newException(ValueError, "Invalid Kosmo update installation or version")
@@ -242,11 +279,28 @@ proc startKosmoUpdate*(
       logPath = kosmoUpdateLogPath(configDirectory)
       statusPath = kosmoUpdateStatusPath(configDirectory)
     createDir(logPath.parentDir())
+    var relaunch: seq[string]
+    if reopen.isSome:
+      relaunch = @[
+        install.kosmoExecutable(),
+        "--bg",
+        "--reopen",
+        writeKosmoReopenPaths(reopen.get()),
+      ]
     var process: Process
     when defined(windows):
       proc psQuote(value: string): string =
         "'" & value.replace("'", "''") & "'"
 
+      var restart: string
+      if relaunch.len > 0:
+        # The installer's settings must not reach Kosmo's terminals.
+        for name in InstallerVariables:
+          restart.add "Remove-Item Env:" & name & " -ErrorAction SilentlyContinue; "
+        restart.add "&"
+        for argument in relaunch:
+          restart.add " " & psQuote(argument)
+        restart.add "; "
       let command =
         "$p = Get-Process -Id " & pid &
         " -ErrorAction SilentlyContinue; if ($p) { $p.WaitForExit() }; & " &
@@ -254,7 +308,7 @@ proc startKosmoUpdate*(
         "; $result = $LASTEXITCODE; if ($null -eq $result) { $result = 1 }; " &
         "Set-Content -LiteralPath " & psQuote(statusPath) &
         " -Value $result -Encoding ASCII; " & "Remove-Item -LiteralPath " &
-        psQuote(scriptPath) & " -Force; exit $result"
+        psQuote(scriptPath) & " -Force; " & restart & "exit $result"
       process = startProcess(
         "powershell.exe",
         args = ["-NoProfile", "-NonInteractive", "-Command", command],
@@ -265,11 +319,15 @@ proc startKosmoUpdate*(
       let command =
         "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; " &
         "\"$2\" \"$3\" > \"$4\" 2>&1; result=$?; " &
-        "printf '%s\\n' \"$result\" > \"$5\"; rm -f \"$3\"; exit $result"
+        "printf '%s\\n' \"$result\" > \"$5\"; rm -f \"$3\"; shift 5; " &
+        # The installer's settings must not reach Kosmo's terminals.
+        "if [ $# -gt 0 ]; then unset " & InstallerVariables.join(" ") &
+        "; \"$@\" < /dev/null > /dev/null 2>&1; fi; exit $result"
       process = startProcess(
         bash,
         args =
-          ["-c", command, "kosmo-update", pid, bash, scriptPath, logPath, statusPath],
+          @["-c", command, "kosmo-update", pid, bash, scriptPath, logPath, statusPath] &
+          relaunch,
         env = environment,
         options = {poUsePath, poDaemon, poParentStreams},
       )
@@ -284,8 +342,11 @@ proc startKosmoUpdate*(
     raise
 
 proc launchKosmoUpdate*(
-    install: KosmoUpdateInstall, version: string, configDirectory = getConfigDir()
+    install: KosmoUpdateInstall,
+    version: string,
+    configDirectory = getConfigDir(),
+    reopen = none(seq[seq[string]]),
 ) =
-  ## Launch the updater to run after Kosmo exits.
-  let process = startKosmoUpdate(install, version, configDirectory)
+  ## Launch the updater to run after Kosmo exits, and reopen Kosmo if asked.
+  let process = startKosmoUpdate(install, version, configDirectory, reopen = reopen)
   process.close()

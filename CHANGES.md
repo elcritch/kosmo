@@ -16,6 +16,9 @@
   still run. **Stop** becomes **Stop Background**, with **Send** beside it.
 - The file tree shows a spinner beside the branch menu while a Git operation,
   such as a branch switch or pull, runs.
+- When an update is available, choose **Install Now and Relaunch** to update and
+  reopen your folders and files. Settings → Updates can turn the automatic check
+  off.
 - `nim install_kosmo` and `nim build_kosmo` download Merenda's prebuilt NimKit
   library instead of compiling it, unless Merenda has local changes or no
   matching release.

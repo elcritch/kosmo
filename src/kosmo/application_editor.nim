@@ -65,6 +65,8 @@ proc openPath*(frontend: KosmoApplication, path: string): bool {.discardable.}
 proc show*(frontend: KosmoApplication)
 proc close*(frontend: KosmoApplication)
 proc requestQuit*(frontend: KosmoApplication)
+proc checksForUpdates*(frontend: KosmoApplication): bool
+proc `checksForUpdates=`*(frontend: KosmoApplication, enabled: bool)
 proc reviewWindowClose(
   controller: KosmoDockController,
   window: nimkit.Window,
