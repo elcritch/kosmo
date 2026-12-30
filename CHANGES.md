@@ -1,8 +1,7 @@
 # Changes
 
-## Unreleased
+## 1.3.0
 
-- Update Merenda to 0.40.5.
 - Choose a branch checked out in another worktree from the file tree's branch
   menu to switch the window to that worktree. The project folders and open files
   move to its versions, and files it doesn't have stay open. Worktrees without
@@ -18,6 +17,10 @@
   such as a branch switch or pull, runs.
 - Mermaid and SVG zoom buttons keep their labels in every theme.
 - The chat's usage meters no longer cut off "100%".
+
+## 1.2.3
+
+- Update Merenda to 0.40.5.
 - Split Markdown previews of the same file share one parsed document in released
   builds.
 
