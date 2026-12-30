@@ -2,6 +2,7 @@
 
 ## 1.3.0
 
+- Reopen one of your last ten projects from the new **Recent Projects** menu.
 - Choose a branch checked out in another worktree from the file tree's branch
   menu to switch the window to that worktree. The project folders and open files
   move to its versions, and files it doesn't have stay open. Worktrees without

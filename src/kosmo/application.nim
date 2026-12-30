@@ -20,8 +20,8 @@ import
     about, agentdefaults, applicationassets, claudeviewer, cliopen, config,
     contextpanel, dialogs, filesearchpanel, filetree, gitdiff, githubviewer, hintsmode,
     imageviewer, inputtranslation, matterworkers, moe, moehighlighting, panedocuments,
-    panehost, panekeys, quickopen, recovery, scrolling, searchbar, settings,
-    shortcutpresentation, shortcuts, stickies, tabactivity, terminalsearch,
+    panehost, panekeys, quickopen, recentprojects, recovery, scrolling, searchbar,
+    settings, shortcutpresentation, shortcuts, stickies, tabactivity, terminalsearch,
     textbackendlogging, viewersearch, updater, tmuxcontrol, viewerbuttons,
   ]
 
@@ -63,6 +63,7 @@ const
   KosmoGridOverscanRows = 1
   KosmoMoeBottomAreaRows = 1
   KosmoTabIdentifierPrefix = "kosmo.buffer."
+  KosmoRecentProjectsMenuIdentifier* = "kosmo.menu.recentProjects"
   KosmoHelpTabIdentifier* = "kosmo.help"
   KosmoConfigTabIdentifier* = "kosmo.config"
   KosmoOutputTabIdentifier* = "kosmo.output"
