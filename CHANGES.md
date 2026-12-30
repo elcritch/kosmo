@@ -2,7 +2,9 @@
 
 ## 1.3.0
 
-- Reopen one of your last ten projects from the new **Recent Projects** menu.
+- Reopen one of your last ten projects from **File → Open Recent Project**.
+- Submenus, such as **Window → Focus Panel**, are no longer hidden when the menu
+  bar is inside the window, as on Linux and Windows.
 - Choose a branch checked out in another worktree from the file tree's branch
   menu to switch the window to that worktree. The project folders and open files
   move to its versions, and files it doesn't have stay open. Worktrees without

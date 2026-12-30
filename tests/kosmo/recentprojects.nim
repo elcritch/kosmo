@@ -6,7 +6,7 @@ import kosmo/recentprojects
 
 proc recentMenu(app: Application): Menu =
   ## The submenu as it appears when the user opens it.
-  for item in app.mainMenu().items():
+  for item in app.mainMenu()[1].submenu().items():
     if item.identifier() == KosmoRecentProjectsMenuIdentifier:
       result = item.submenu()
       result.open()
@@ -56,7 +56,7 @@ suite "Kosmo recent projects":
       ["/a/app", "/b/app", home / "src" / "app", home / "app", "/c/other"]
     ) == @["app — /a", "app — /b", "app — ~/src", "app — ~", "other"]
 
-  test "the main menu reopens and clears recent projects":
+  test "the File menu reopens and clears recent projects":
     let
       app = newApplication("Recent projects")
       manager = newKosmoWindowManager(app, configPath = configPath)
@@ -65,8 +65,6 @@ suite "Kosmo recent projects":
     let first = newKosmoApplication(manager, alpha, monitorsGitStatus = false)
     var menu = app.recentMenu()
     require not menu.isNil
-    check app.mainMenu().titles()[1 .. ^1] ==
-      @["File", "Edit", "Recent Projects", "Window", "Help"]
     check menu.titles() == @["No Recent Projects"]
     check not menu[0].enabled()
 
@@ -76,7 +74,6 @@ suite "Kosmo recent projects":
     menu = app.recentMenu()
     check menu.titles() == @["beta", "alpha", "Clear Recent Projects"]
     check loadRecentProjects(historyPath) == @[beta, alpha]
-    check app.mainMenu().len == 6
     check not fileExists(configPath)
 
     # An open project is shown again instead of opening twice.
@@ -121,6 +118,21 @@ suite "Kosmo recent projects":
     check app.recentMenu().titles() == @["alpha", "Clear Recent Projects"]
     manager.close()
     check app.recentMenu().titles() == @["beta", "Clear Recent Projects"]
+
+  test "menus with submenus open inside the window":
+    let
+      manager = newKosmoWindowManager(newApplication("Submenu presentation"))
+      frontend = newKosmoApplication(manager, alpha, monitorsGitStatus = false)
+    defer:
+      manager.close()
+    var inlineMenus: seq[string]
+    for view in frontend.contentView.menuBar().subviews():
+      let button = PopupMenuButton(view)
+      if button.popupPresentation() == ppInline:
+        inlineMenus.add button.title()
+    check "File" in inlineMenus
+    check "Window" in inlineMenus
+    check "Edit" notin inlineMenus
 
   test "files and editor windows don't become recent projects":
     let

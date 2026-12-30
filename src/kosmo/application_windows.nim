@@ -2679,12 +2679,10 @@ proc newKosmoApplication*(
     shortcutConfiguration = loaded.configuration
     keyBindingErrors = loaded.errors
   let existingMainMenu = app.mainMenu()
-  if existingMainMenu.isNil or existingMainMenu.len < 6 or
+  if existingMainMenu.isNil or existingMainMenu.len < 5 or
       existingMainMenu[1].title != "File" or existingMainMenu[2].title != "Edit" or
-      existingMainMenu[3].identifier != KosmoRecentProjectsMenuIdentifier or
-      existingMainMenu[4].title != "Window" or existingMainMenu[5].title != "Help":
+      existingMainMenu[3].title != "Window" or existingMainMenu[4].title != "Help":
     app.installStandardMainMenu()
-  manager.installRecentProjectsMenu()
   let
     initialRootPath =
       if not hasFileBrowser:
@@ -2787,6 +2785,7 @@ proc newKosmoApplication*(
   discard fileMenu.add(newItem)
   discard fileMenu.add(openItem)
   discard fileMenu.add(openProjectItem)
+  discard fileMenu.add(manager.newRecentProjectsItem())
   fileMenu.addSeparator()
   discard fileMenu.add(quickOpenItem)
   discard fileMenu.add(terminalItem)
@@ -2916,6 +2915,7 @@ proc newKosmoApplication*(
   result.configureKosmoApplicationMenu()
   result.configureKosmoStandardActionMenus()
   result.configureKosmoWorkspaceMenu()
+  contentView.menuBar().showSubmenusInWindow()
   result.synchronizeKosmoMenuBindings()
   for item in [
     newItem, openItem, openProjectItem, quickOpenItem, terminalItem, showTerminalItem,

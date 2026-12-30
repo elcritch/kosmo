@@ -3,6 +3,7 @@
 import std/[algorithm, math, monotimes, options, os, strutils, tables, times, unicode]
 
 from figdraw/common/fonttypes import len, `[]`
+from std/sequtils import anyIt
 from sigils/hom import findFirst, isSome
 
 import ./readerpresentation

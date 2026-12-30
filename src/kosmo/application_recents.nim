@@ -1,4 +1,4 @@
-# The Recent Projects main menu.
+# The File menu's recent projects.
 
 proc recentProjects*(manager: KosmoWindowManager): seq[string] =
   ## Return the remembered project folders, newest first.
@@ -76,28 +76,25 @@ protocol KosmoRecentProjectsMenu of MenuDelegateProtocol:
   method menuWillOpen(source: KosmoRecentProjectsSource, menu: DynamicAgent) =
     source.syncRecentProjects(Menu(menu))
 
-proc installRecentProjectsMenu(manager: KosmoWindowManager) =
-  ## Add the menu between Edit and Window, or let `manager` fill the existing one.
-  ## It is a main menu because menu bars drawn inside a window clip submenus.
-  let mainMenu = manager.application.mainMenu()
-  for item in mainMenu.items():
-    if item.identifier() == KosmoRecentProjectsMenuIdentifier:
-      KosmoRecentProjectsSource(item.submenu().delegate()).manager.target = manager
-      return
+proc newRecentProjectsItem(manager: KosmoWindowManager): MenuItem =
+  ## A submenu that lists the recent projects each time it opens.
   let
     source = KosmoRecentProjectsSource()
-    menu = newMenu("Recent Projects")
-    recentItem = newMenuItem("Recent Projects")
-    items = mainMenu.items()
+    menu = newMenu("Open Recent Project")
   source.manager.target = manager
   initResponder(source)
   discard source.withProtocol(KosmoRecentProjectsMenu)
   menu.delegate = Responder(source)
   source.syncRecentProjects(menu)
-  recentItem.identifier = KosmoRecentProjectsMenuIdentifier
-  recentItem.submenu = menu
-  mainMenu.clear()
-  for item in items:
-    if item.title() == "Window":
-      discard mainMenu.add(recentItem)
-    discard mainMenu.add(item)
+  result = newMenuItem("Open Recent Project")
+  result.identifier = KosmoRecentProjectsMenuIdentifier
+  result.submenu = menu
+
+proc showSubmenusInWindow(menuBar: MenuBar) =
+  ## A menu in its own popup window clips its submenus, so draw menus that have
+  ## them inside the Kosmo window. Native menu bars don't use these buttons.
+  for view in menuBar.subviews():
+    if view of PopupMenuButton:
+      let button = PopupMenuButton(view)
+      if not button.menu().isNil and button.menu().items().anyIt(not it.submenu().isNil):
+        button.popupPresentation = ppInline
