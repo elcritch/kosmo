@@ -141,11 +141,31 @@ Write-Output ('Installed ' + $link)
       ],
     )
 
-proc build(buildDir: string, forRelease = false) =
+when defined(linux) or defined(bsd) or defined(windows):
+  proc splitDebugSymbols(binary: string) =
+    ## Move debug information to a `.debug` file beside `binary`, which debuggers
+    ## find through the link left in it. Releases are split when packaged.
+    let symbols = binary & ".debug"
+    run("objcopy", ["--only-keep-debug", binary, symbols])
+    run("objcopy", ["--strip-debug", "--add-gnu-debuglink=" & symbols, binary])
+    echo "Debug symbols are in ", symbols
+
+type DebugSymbols = enum
+  noSymbols
+  fullSymbols
+  compactSymbols
+
+const debugSymbolFlags: array[DebugSymbols, string] =
+  ["", "--full-debug-symbols", "--debug-symbols"]
+
+proc build(buildDir: string, forRelease = false, debugSymbols = noSymbols) =
   echo "Building ", app.name
   when defined(macosx):
     if not forRelease:
-      run("bash", ["packaging/macos/install-local.sh", "build", "--nimkit-dynlib"])
+      var args = @["packaging/macos/install-local.sh", "build", "--nimkit-dynlib"]
+      if debugSymbols != noSymbols:
+        args.add debugSymbolFlags[debugSymbols]
+      run("bash", args)
       return
 
   createDir(buildDir)
@@ -180,7 +200,8 @@ proc build(buildDir: string, forRelease = false) =
       ]
       helperFlags.add ["--debugger:off", "apps/kosmo_remote/kosmo_remote.nim"]
       run("nim", helperFlags)
-    flags.add "--debugger:native"
+    # Release symbols are a separate download, so keep local variables and types.
+    flags.add ["--debugger:native", "-d:fullDebugSymbols"]
     let revision = getEnv("GITHUB_SHA")
     flags.add [
       "--lineTrace:off",
@@ -193,6 +214,15 @@ proc build(buildDir: string, forRelease = false) =
       # MinGW's C++ linker can switch back to a dynamic pthread runtime after
       # -static-libstdc++. Keep all compiler runtimes static for release builds.
       flags.add "--passL:-static"
+  else:
+    case debugSymbols
+    of noSymbols:
+      # The linker also drops debug information from the C libraries it adds.
+      flags.add ["--debugger:off", "--passL:-Wl,--strip-debug"]
+    of fullSymbols:
+      flags.add ["-d:debugSymbols", "-d:fullDebugSymbols"]
+    of compactSymbols:
+      flags.add "-d:debugSymbols"
   flags.add ["--nimcache:" & cacheDir, "--out:" & binary]
   var library: string
   let builtLibrary = nimkitBuild / nimkitLibraryName
@@ -239,19 +269,28 @@ proc build(buildDir: string, forRelease = false) =
     copyFile("deps/harfnim/LICENSE", docs / "text-library-licenses" / "harfnim.txt")
     let builtBinary = buildDir / binary.extractFilename
     moveFile(binary, builtBinary)
+    # Release workflows split the symbols when they package the binaries.
+    if not forRelease:
+      if debugSymbols != noSymbols:
+        splitDebugSymbols(builtBinary)
+      else:
+        removeFile(builtBinary & ".debug")
     if library.len > 0 and not forRelease:
       writeFile(buildDir / "nimkit-library.txt", library.extractFilename & "\n")
     echo "Built ", builtBinary
   else:
     raise newException(IOError, "unsupported OS: " & hostOS)
 
-proc install(buildDir: string) =
+proc install(buildDir: string, debugSymbols: DebugSymbols) =
   let buildFirst = "run nim build_kosmo first"
   when defined(macosx):
     let builtBundle = buildDir / (app.name & ".app")
     if not dirExists(builtBundle):
       raise newException(IOError, "missing " & builtBundle & "; " & buildFirst)
-    run("bash", ["packaging/macos/install-local.sh", "install"])
+    var args = @["packaging/macos/install-local.sh", "install"]
+    if debugSymbols != noSymbols:
+      args.add debugSymbolFlags[debugSymbols]
+    run("bash", args)
   elif defined(linux) or defined(bsd) or defined(windows):
     let
       binary = buildDir / addFileExt(app.command, ExeExt)
@@ -276,6 +315,13 @@ proc install(buildDir: string) =
         installDirectory(app.command.toUpperAscii() & "_INSTALL_DIR", defaultDir)
       installed = installDir / binary.extractFilename
       installedLibrary = installDir / libraryName
+      symbols = binary & ".debug"
+      installedSymbols = installed & ".debug"
+    if debugSymbols != noSymbols and not fileExists(symbols):
+      raise newException(
+        IOError,
+        "missing " & symbols & "; rebuild Kosmo with the requested debug symbols",
+      )
     let builtDocs = buildDir / "notices"
     let docs =
       installDirectory("KOSMO_DOC_DIR", installDataDirectory() / "doc" / app.command)
@@ -289,6 +335,11 @@ proc install(buildDir: string) =
     if not fileExists(installedLibrary):
       replaceFile(library, installedLibrary)
     replaceFile(binary, installed)
+    if debugSymbols != noSymbols:
+      replaceFile(symbols, installedSymbols)
+    else:
+      # Symbols from an earlier install don't match this executable.
+      removeFile(installedSymbols)
     echo "Installed ", installed
     when defined(windows):
       installWindowsShortcut(installed)
@@ -346,7 +397,7 @@ proc downloadNimkit(): bool =
   if not result:
     echo "No matching NimKit release library is available"
 
-proc buildKosmo(buildRoot: string, skipAtlas: bool) =
+proc buildKosmo(buildRoot: string, skipAtlas: bool, debugSymbols: DebugSymbols) =
   requireToolVersion("nim", "Nim Compiler Version ", [2, 4, 4])
   if not skipAtlas:
     installDependencies()
@@ -354,9 +405,11 @@ proc buildKosmo(buildRoot: string, skipAtlas: bool) =
   if needsNimkitBuild(nimkitBuild) and not downloadNimkit():
     echo "Building the NimKit shared library from source"
     run("nim", ["buildDynlib"])
-  build(buildRoot / app.command)
+  build(buildRoot / app.command, debugSymbols = debugSymbols)
 
-proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild: bool) =
+proc runKosmoTask(
+    action, buildRoot: string, skipAtlas, skipBuild: bool, debugSymbols: DebugSymbols
+) =
   # Hold the workspace lock while publishing or reading app artifacts.
   createDir(buildRoot)
   let lockPath = buildRoot / ".local-apps.lock"
@@ -389,20 +442,22 @@ proc runKosmoTask(action, buildRoot: string, skipAtlas, skipBuild: bool) =
       raiseOSError(osLastError(), lockPath)
 
   if not skipBuild:
-    buildKosmo(buildRoot, skipAtlas)
+    buildKosmo(buildRoot, skipAtlas, debugSymbols)
   if action == "install":
-    install(buildRoot / app.command)
+    install(buildRoot / app.command, debugSymbols)
 
 when isMainModule:
   if paramCount() == 1 and paramStr(1) == "release":
     build(absolutePath("build/release"), forRelease = true)
     quit(QuitSuccess)
   const usage =
-    "Usage: install_local build|install [--skip-atlas] [--skip-build (install only)]"
+    "Usage: install_local build|install [--skip-atlas] " &
+    "[--debug-symbols|--full-debug-symbols] [--skip-build (install only)]"
   if paramCount() < 1 or paramStr(1) notin ["build", "install"]:
     quit(usage, QuitFailure)
   let action = paramStr(1)
   var skipAtlas, skipBuild: bool
+  var debugSymbols = noSymbols
   for index in 2 .. paramCount():
     case paramStr(index)
     of "--skip-atlas":
@@ -411,9 +466,15 @@ when isMainModule:
       if action != "install":
         quit(usage, QuitFailure)
       skipBuild = true
+    of "--debug-symbols", "--full-debug-symbols":
+      let mode =
+        (if paramStr(index) == "--full-debug-symbols": fullSymbols else: compactSymbols)
+      if debugSymbols notin {noSymbols, mode}:
+        quit(usage, QuitFailure)
+      debugSymbols = mode
     else:
       quit(usage, QuitFailure)
   try:
-    runKosmoTask(action, absolutePath("build"), skipAtlas, skipBuild)
+    runKosmoTask(action, absolutePath("build"), skipAtlas, skipBuild, debugSymbols)
   except CatchableError as error:
     quit(action & "_kosmo: " & error.msg, QuitFailure)

@@ -25,6 +25,10 @@ host=$(uname -m)
 for arch in arm64 amd64; do
   archive="$archives/kosmo-macos-$arch.zip"
   test -s "$archive"
+  if unzip -Z1 "$archive" | grep '\.dSYM/' >&2; then
+    echo "$archive must not contain debug symbols." >&2
+    exit 1
+  fi
   machine=${arch/amd64/x86_64}
   if [[ $machine == arm64 && $host != arm64 ]]; then
     echo "::notice::Did not start the arm64 app because this runner is Intel."

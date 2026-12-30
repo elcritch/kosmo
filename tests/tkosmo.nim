@@ -36,6 +36,7 @@ import ./kosmo/panelshortcuts
 import ./kosmo/quickopen
 import ./kosmo/quitsave
 import ./kosmo/ratelimits
+import ./kosmo/recentprojects
 import ./kosmo/agentprofiles
 import ./kosmo/search
 import ./kosmo/searchinput

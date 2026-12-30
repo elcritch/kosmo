@@ -2450,6 +2450,9 @@ proc retargetManagerMenu(
     if item.target() == nimkit.DynamicAgent(oldManager):
       item.target = nimkit.Responder(replacement)
     if not item.submenu().isNil:
+      let delegate = item.submenu().delegate()
+      if delegate of KosmoRecentProjectsSource:
+        KosmoRecentProjectsSource(delegate).manager.target = replacement
       retargetManagerMenu(item.submenu(), oldManager, replacement)
 
 proc sessionAppearanceChanged(notification: nimkit.Notification) =
@@ -2651,6 +2654,8 @@ proc configureKosmoWorkspaceMenu(frontend: KosmoApplication) =
   discard windowMenu.add(focusMenuItem)
   addAction("Focus Tool Toolbar", KosmoFocusToolbarAction)
 
+include application_recents
+
 proc newKosmoApplication*(
     manager: KosmoWindowManager,
     filePath = "",
@@ -2780,6 +2785,7 @@ proc newKosmoApplication*(
   discard fileMenu.add(newItem)
   discard fileMenu.add(openItem)
   discard fileMenu.add(openProjectItem)
+  discard fileMenu.add(manager.newRecentProjectsItem())
   fileMenu.addSeparator()
   discard fileMenu.add(quickOpenItem)
   discard fileMenu.add(terminalItem)
@@ -2909,6 +2915,7 @@ proc newKosmoApplication*(
   result.configureKosmoApplicationMenu()
   result.configureKosmoStandardActionMenus()
   result.configureKosmoWorkspaceMenu()
+  contentView.menuBar().showSubmenusInWindow()
   result.synchronizeKosmoMenuBindings()
   for item in [
     newItem, openItem, openProjectItem, quickOpenItem, terminalItem, showTerminalItem,
@@ -3134,6 +3141,7 @@ proc openProject*(
   ## Create and show a project window rooted at `path`.
   if manager.isNil or path.len == 0 or not dirExists(path):
     return
+  manager.rememberProject(path)
   result = newKosmoApplication(manager, absolutePath(path), hasFileBrowser = true)
   result.show()
 
@@ -3586,6 +3594,9 @@ proc runKosmoRequests*(initialRequests: openArray[KosmoCliOpenRequest]) =
       manager.cliServer.close()
 
   if initialRequests.len == 0:
+    # The window opens on the current folder, except when started from the Dock.
+    if not getCurrentDir().isFilesystemRoot():
+      manager.rememberProject(getCurrentDir())
     newKosmoApplication(manager).show()
   for request in initialRequests:
     let response = manager.openCliRequest(request)

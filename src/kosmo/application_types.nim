@@ -236,11 +236,16 @@ type
     keyBindingsPath: string
     configPath: string
     config: KosmoConfig
+    recentProjects: seq[string]
     interfaceStyle: KosmoInterfaceStyle
     textThemeAppearance: nimkit.SettingsTheme
     frontends: seq[KosmoApplication]
     aboutWindow: nimkit.Window
     cliServer: KosmoCliOpenServer
+
+  KosmoRecentProjectsSource = ref object of nimkit.Responder
+    ## Fills the recent projects menu without keeping its manager alive.
+    manager: backrefs.BackRef[KosmoWindowManager]
 
   KosmoWindowLifecycle = ref object of nimkit.Responder
     monitorsGitStatus: bool

@@ -1,5 +1,18 @@
 # Changes
 
+## 1.3.1
+
+- Windows downloads are paused while its known issues are fixed, and were removed
+  from earlier releases.
+- Reopen one of your last ten projects from **File → Open Recent Project**.
+- Submenus, such as **Window → Focus Panel**, are no longer hidden when the menu
+  bar is inside the window, as on Linux and Windows.
+- FreeBSD releases have a separate debug symbols download, as on the other
+  platforms, which makes the app download smaller.
+- Local builds and installs omit debug symbols by default. Pass
+  `-d:debugSymbols` for compact symbols with source locations or add
+  `-d:fullDebugSymbols` for detailed local variables and types.
+
 ## 1.3.0
 
 - Choose a branch checked out in another worktree from the file tree's branch

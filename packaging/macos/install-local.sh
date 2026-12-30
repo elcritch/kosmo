@@ -12,6 +12,7 @@ cd "$repo_root"
 
 build_root="$repo_root/build/kosmo"
 built_app="$build_root/Kosmo.app"
+built_symbols="$build_root/kosmo.dSYM"
 
 require_commands() {
   for required_command in "$@"; do
@@ -20,6 +21,12 @@ require_commands() {
       exit 1
     fi
   done
+}
+
+sign_app() {
+  codesign --force --options runtime --sign - \
+    --entitlements packaging/macos/debug.entitlements "$1"
+  codesign --verify --deep --strict "$1"
 }
 
 build_bundle() (
@@ -51,6 +58,11 @@ build_bundle() (
   echo "install-local.sh: building Kosmo.app $version ($revision)"
   # Keep C objects for this deployment target separate from general builds.
   local flags=(--nimcache:deps/.nimcache/kosmo-local/)
+  case "$debug_symbols" in
+    full) flags+=(-d:debugSymbols -d:fullDebugSymbols) ;;
+    compact) flags+=(-d:debugSymbols) ;;
+    none) flags+=(--debugger:off) ;;
+  esac
   if [[ "$nimkit_dynlib" == 1 ]]; then
     local frameworks="$app_path/Contents/Frameworks"
     mkdir -p "$frameworks"
@@ -68,7 +80,6 @@ build_bundle() (
     --passC:-mmacosx-version-min=13.0 \
     --passL:-mmacosx-version-min=13.0 \
     --opt:size \
-    --debugger:native \
     --lineTrace:off \
     --stackTrace:off \
     -d:nimStackTraceOverride \
@@ -77,35 +88,53 @@ build_bundle() (
     -d:KosmoGitHashOverride="$revision" \
     --out:"$app_path/Contents/MacOS/kosmo" \
     src/kosmo.nim
-  xcrun dsymutil "$app_path/Contents/MacOS/kosmo" \
-    -o "$app_path/Contents/MacOS/kosmo.dSYM"
-  binary_uuid="$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/kosmo" | awk '{ print $2 }')"
-  dsym_uuid="$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/kosmo.dSYM" | awk '{ print $2 }')"
-  if [[ -z "$binary_uuid" || "$binary_uuid" != "$dsym_uuid" ]]; then
-    echo 'install-local.sh: Kosmo binary and dSYM UUIDs do not match' >&2
-    exit 1
+  xcrun strip -S "$app_path/Contents/MacOS/kosmo"
+  local symbols="$staged_build/kosmo.dSYM"
+  if [[ "$debug_symbols" != none ]]; then
+    # Nim writes the symbols beside the executable. Installing adds them back.
+    mv "$app_path/Contents/MacOS/kosmo.dSYM" "$symbols"
+    binary_uuid="$(xcrun dwarfdump --uuid "$app_path/Contents/MacOS/kosmo" | awk '{ print $2 }')"
+    dsym_uuid="$(xcrun dwarfdump --uuid "$symbols" | awk '{ print $2 }')"
+    if [[ -z "$binary_uuid" || "$binary_uuid" != "$dsym_uuid" ]]; then
+      echo 'install-local.sh: Kosmo binary and dSYM UUIDs do not match' >&2
+      exit 1
+    fi
   fi
   nm "$app_path/Contents/MacOS/kosmo" |
     awk '$NF == "_backtrace_create_state" { found = 1 } END { exit !found }'
   "$app_path/Contents/MacOS/kosmo" --help >/dev/null
   plutil -lint "$app_path/Contents/Info.plist"
-  codesign --force --options runtime --sign - \
-    --entitlements packaging/macos/debug.entitlements "$app_path"
-  codesign --verify --deep --strict "$app_path"
+  sign_app "$app_path"
   "$app_path/Contents/MacOS/kosmo" --help >/dev/null
 
-  rm -rf "$built_app"
+  rm -rf "$built_app" "$built_symbols"
   mv "$app_path" "$built_app"
   echo "install-local.sh: built $built_app"
+  if [[ "$debug_symbols" != none ]]; then
+    mv "$symbols" "$built_symbols"
+    echo "install-local.sh: debug symbols are in $built_symbols"
+  fi
 )
 
 action=""
 skip_atlas=0
 nimkit_dynlib=0
+debug_symbols=none
 for arg in "$@"; do
   case "$arg" in
     --skip-atlas) skip_atlas=1 ;;
     --nimkit-dynlib) nimkit_dynlib=1 ;;
+    --debug-symbols|--full-debug-symbols)
+      mode=compact
+      if [[ "$arg" == --full-debug-symbols ]]; then
+        mode=full
+      fi
+      if [[ "$debug_symbols" != none && "$debug_symbols" != "$mode" ]]; then
+        echo 'install-local.sh: choose only one debug-symbol option' >&2
+        exit 1
+      fi
+      debug_symbols="$mode"
+      ;;
     build|install)
       if [[ -n "$action" ]]; then
         echo 'install-local.sh: choose only one action' >&2
@@ -114,7 +143,7 @@ for arg in "$@"; do
       action="$arg"
       ;;
     *)
-      echo 'Usage: install-local.sh [build|install] [--skip-atlas]' >&2
+      echo 'Usage: install-local.sh [build|install] [--skip-atlas] [--debug-symbols|--full-debug-symbols]' >&2
       exit 1
       ;;
   esac
@@ -141,6 +170,10 @@ esac
 require_commands codesign ditto
 if [[ ! -d "$built_app" ]]; then
   echo "install-local.sh: missing $built_app; run nim build_kosmo first" >&2
+  exit 1
+fi
+if [[ "$debug_symbols" != none && ! -d "$built_symbols" ]]; then
+  echo "install-local.sh: missing $built_symbols; rebuild Kosmo with the requested debug symbols" >&2
   exit 1
 fi
 install_dir="${KOSMO_INSTALL_DIR:-$HOME/Applications}"
@@ -181,6 +214,11 @@ mkdir -p "$install_dir" "$bin_dir"
 staged_app="$install_dir/.Kosmo.app.install.$$"
 staged_command="$bin_dir/.kosmo.install.$$"
 ditto "$built_app" "$staged_app"
+if [[ "$debug_symbols" != none ]]; then
+  # Stack traces only find symbols beside the executable.
+  ditto "$built_symbols" "$staged_app/Contents/MacOS/kosmo.dSYM"
+  sign_app "$staged_app"
+fi
 codesign --verify --deep --strict "$staged_app"
 "$staged_app/Contents/MacOS/kosmo" --help >/dev/null
 

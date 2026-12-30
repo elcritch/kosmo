@@ -6,7 +6,7 @@ The `Release Kosmo` GitHub Actions workflow builds these artifacts:
 - `kosmo-linux-arm64.tar.gz`
 - `kosmo-freebsd-amd64.tar.gz`
 - `kosmo-macos-amd64.zip` and `kosmo-macos-arm64.zip`
-- `kosmo-windows-amd64.zip`
+- `kosmo-windows-amd64.zip`, only for pull requests and manual runs
 - Matching `-symbols` archives for each Linux, macOS and Windows build
 - `SHA256SUMS.txt`
 
@@ -96,17 +96,35 @@ retries on Intel.
 ## Debug symbols
 
 Download the `-symbols` archive for the same release, platform and architecture
-as the app archive. It contains the debug information for Kosmo. Both downloads are listed in `SHA256SUMS.txt`.
+as the app archive. Both downloads are listed in `SHA256SUMS.txt`. Release
+symbols are always full: they include local variables and types as well as source
+files and line numbers.
 
 - On macOS, use `target symbols add /path/to/kosmo.dSYM` in LLDB after loading
   the app or attaching to it. Each dSYM matches its binary by UUID.
-- On Linux and Windows, extract the `.debug` files next to their executables.
+- On Linux, FreeBSD and Windows, extract the `.debug` files next to their executables.
   GDB finds them via the executable's GNU debug link. The Windows builds use
   MinGW DWARF symbols.
 
-Release stack traces may omit file and line information when the debug
-symbols are separate. FreeBSD keeps its existing embedded Kosmo debug
-information.
+`nim build_kosmo` and `nim install_kosmo` omit debug symbols by default.
+Pass `-d:debugSymbols` for compact symbols with source locations in backtraces.
+For detailed local variables and types, also pass `-d:fullDebugSymbols`.
+The detail flag alone does not enable symbols.
+
+```sh
+nim -d:debugSymbols build_kosmo
+nim -d:debugSymbols -d:fullDebugSymbols install_kosmo
+```
+
+These flags also work for direct `nim c` builds. Direct builds with
+`--debugger:native` use compact symbols by default. When symbols are enabled,
+the build task leaves `kosmo.dSYM` or a `.debug` file in `build/kosmo/` and
+the install task places it beside the executable. Use the same flags when
+installing with `-d:skipBuild`. Rebuild to change modes.
+
+Without the symbols, Kosmo's own stack traces can be empty. They need
+`kosmo.dSYM` or the `.debug` file beside the executable. System crash reports
+still show function names.
 
 ## Installing and updating
 
@@ -166,12 +184,16 @@ macOS command link, and `KOSMO_DOC_DIR` for notices on other platforms.
 
 ## Publishing
 
-Publishing a GitHub release runs all platform builds and uploads the resulting archives
-to that release. Linux, FreeBSD, and macOS publish as soon as those builds finish,
-without waiting for Windows. A separate job adds the Windows app and symbols after
-the native checks pass and updates `SHA256SUMS.txt` while preserving the other
-checksums. Use a `vX.Y.Z` release tag. The executable and macOS bundle embed
-the version without the `v` prefix.
+Publishing a GitHub release runs the Linux, FreeBSD and macOS builds and uploads the
+resulting archives to that release. Use a `vX.Y.Z` release tag. The executable and
+macOS bundle embed the version without the `v` prefix.
+
+Windows releases are paused until its known issues are fixed, and the Windows files
+were removed from earlier releases. Pull requests and manual runs still build Windows,
+so its archives are available as Actions artifacts. To publish it again, remove the
+`if` condition from the `build-windows` job and the check for Windows in `install.sh`.
+A separate job then adds the Windows app and symbols after the native checks pass, and
+updates `SHA256SUMS.txt` while preserving the other checksums.
 
 The workflow can also be run manually. Manual runs upload Actions artifacts without
 modifying a GitHub release.

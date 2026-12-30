@@ -9,7 +9,7 @@ on:
       version:
         description: Version embedded in manual-build binaries
         required: false
-        default: 1.3.0
+        default: 1.3.1
         type: string
       macos_runner:
         description: macOS runner for both Mac archives
@@ -49,7 +49,7 @@ permissions:
 
 env:
   NIM_VERSION: 2.4.4
-  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.3.0' }}
+  KOSMO_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.version || '1.3.1' }}
 
 # Supersede earlier pull request runs while letting release builds finish.
 concurrency:
@@ -207,11 +207,13 @@ jobs:
         shell: freebsd {0}
         run: bash .github/scripts/package-unix.sh freebsd amd64
 
-      - name: Upload FreeBSD binary
+      - name: Upload FreeBSD apps and symbols
         uses: actions/upload-artifact@v4
         with:
           name: kosmo-freebsd-amd64
-          path: dist/kosmo-freebsd-amd64.tar.gz
+          path: |
+            dist/kosmo-freebsd-amd64.tar.gz
+            dist/kosmo-freebsd-amd64-symbols.tar.gz
           if-no-files-found: error
 
   macos:
@@ -385,6 +387,10 @@ jobs:
 
   build-windows:
     name: build (ubuntu-24.04, windows, amd64)
+    # Windows releases are paused until its known issues are fixed. Pull requests
+    # and manual runs still build it. Remove this condition to publish it again:
+    # verify-windows and publish-windows are skipped along with this job.
+    if: github.event_name != 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -550,7 +556,7 @@ jobs:
         run: |
           sha256sum \
             kosmo-linux-{amd64,arm64}{,-symbols}.tar.gz \
-            kosmo-freebsd-amd64.tar.gz \
+            kosmo-freebsd-amd64{,-symbols}.tar.gz \
             kosmo-macos-{amd64,arm64}{,-symbols}.zip \
             > SHA256SUMS.txt
 
@@ -562,7 +568,7 @@ jobs:
         run: |
           gh release upload "$RELEASE_TAG" \
             dist/kosmo-linux-{amd64,arm64}{,-symbols}.tar.gz \
-            dist/kosmo-freebsd-amd64.tar.gz \
+            dist/kosmo-freebsd-amd64{,-symbols}.tar.gz \
             dist/kosmo-macos-{amd64,arm64}{,-symbols}.zip \
             dist/SHA256SUMS.txt \
             --clobber
