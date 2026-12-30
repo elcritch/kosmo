@@ -200,7 +200,8 @@ proc build(buildDir: string, forRelease = false, debugSymbols = noSymbols) =
       ]
       helperFlags.add ["--debugger:off", "apps/kosmo_remote/kosmo_remote.nim"]
       run("nim", helperFlags)
-    flags.add "--debugger:native"
+    # Release symbols are a separate download, so keep local variables and types.
+    flags.add ["--debugger:native", "-d:fullDebugSymbols"]
     let revision = getEnv("GITHUB_SHA")
     flags.add [
       "--lineTrace:off",
