@@ -37,6 +37,7 @@ type
     ftiaRemoveRoot
     ftiaCopyFullPath
     ftiaCopyRelativePath
+    ftiaOpenTerminal
 
   FileTreeItemActionHandler* =
     proc(path: string, action: FileTreeItemAction) {.closure.}
@@ -584,9 +585,8 @@ proc itemContextMenu*(tree: FileTree, path: string): nimkit.Menu =
   var actions =
     @[ftiaRename, ftiaDelete, ftiaGitDiff, ftiaCopyFullPath, ftiaCopyRelativePath]
   if path in tree.xRootPaths:
-    # GitHub and Agent Sessions open tabs for the whole project.
     actions.insert(ftiaGitHub, actions.find(ftiaGitDiff) + 1)
-    actions.add [ftiaAgentSessions, ftiaRemoveRoot]
+    actions.add [ftiaOpenTerminal, ftiaAgentSessions, ftiaRemoveRoot]
   for action in actions:
     let
       title =
@@ -595,6 +595,7 @@ proc itemContextMenu*(tree: FileTree, path: string): nimkit.Menu =
         of ftiaDelete: "Delete…"
         of ftiaGitDiff: "Git Diff"
         of ftiaGitHub: "GitHub"
+        of ftiaOpenTerminal: "Open Terminal"
         of ftiaAgentSessions: "Agent Sessions"
         of ftiaRemoveRoot: "Remove Project Root"
         of ftiaCopyFullPath: "Copy Full Path"

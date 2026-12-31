@@ -1882,6 +1882,15 @@ proc updateProjectWindowTitle(frontend: KosmoApplication)
 proc syncStickyFolder(frontend: KosmoApplication)
 proc newStickyNote*(frontend: KosmoApplication): KosmoStickyView {.discardable.}
 
+proc openTerminalAtDirectory(frontend: KosmoApplication, directory: string) =
+  let controller = frontend.dockController
+  if controller.isNil:
+    return
+  discard controller.openTerminal(
+    controller.activePaneGroup(),
+    nimkit.initTerminalSpawnOptions(workingDirectory = directory),
+  )
+
 proc performFileTreeAction(
     frontend: KosmoApplication, path: string, action: FileTreeItemAction
 ) =
@@ -1899,6 +1908,9 @@ proc performFileTreeAction(
     return
   if action == ftiaGitHub:
     discard frontend.showGitHub(path)
+    return
+  if action == ftiaOpenTerminal:
+    frontend.openTerminalAtDirectory(path)
     return
   if action == ftiaAgentSessions:
     discard frontend.showAgentSessions(path)
@@ -2997,13 +3009,8 @@ proc newKosmoApplication*(
       opensCreatedWorktree = choice.open
       frontendRef{}.statusLabel.text = "Creating worktree…"
   fileBrowserPanel.onOpenTerminal = proc(directory: string) =
-    if frontendRef.isNil or frontendRef{}.dockController.isNil:
-      return
-    let controller = frontendRef{}.dockController
-    discard controller.openTerminal(
-      controller.activePaneGroup(),
-      nimkit.initTerminalSpawnOptions(workingDirectory = directory),
-    )
+    if not frontendRef.isNil:
+      frontendRef{}.openTerminalAtDirectory(directory)
   fileBrowserPanel.onRemoveWorktree = proc(
       root: string, worktree: gitstatus.GitWorktreeInfo
   ) =

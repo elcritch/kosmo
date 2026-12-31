@@ -6,6 +6,8 @@
   Merenda 0.40.7.
 - Right-click a project root in the file browser and choose **GitHub** to open its
   issues and pull requests.
+- Choose **Open Terminal** from a project root’s context menu to start an
+  integrated terminal in that directory.
 
 ## 1.3.1
 
