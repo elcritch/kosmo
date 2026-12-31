@@ -6,10 +6,11 @@ from figdraw/common/fonttypes import len, `[]`
 from std/sequtils import anyIt
 from sigils/hom import findFirst, isSome
 
+import ./uicallbacks
 import ./readerpresentation
 import merenda/foundation/[backrefs, urls]
 import merenda/nimkit
-import merenda/nimkit/[core as nimkitSelectors, mainthread, viewgeometry]
+import merenda/nimkit/[core as nimkitSelectors, viewgeometry]
 from merenda/nimkit/text/textruneutils import utf8RunesForText
 import merenda/services/filesystem/listings
 import kosmo/services/filesystem/[filesearch, workspacefiles]

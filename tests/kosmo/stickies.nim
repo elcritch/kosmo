@@ -1,5 +1,6 @@
-import std/[os, tempfiles, unittest]
+import std/[importutils, os, tempfiles, unittest]
 
+import merenda/foundation/backrefs
 import merenda/nimkit
 import kosmo
 
@@ -9,6 +10,23 @@ proc openStickyProject(manager: KosmoWindowManager, folder: string): KosmoApplic
   result.contentView.layoutSubtreeIfNeeded()
 
 suite "Kosmo sticky notes":
+  test "a retained note can outlive its board during a pending save":
+    privateAccess(KosmoStickyView)
+    let
+      root = createTempDir("kosmo-sticky-lifetime-", "")
+      host = newView(frame = rect(0, 0, 640, 480))
+    defer:
+      removeDir(root)
+    var board = newKosmoStickyBoard(host, root)
+    board.showStickyFolder(root)
+    let note = board.addSticky()
+    require not note.isNil
+    require not note.board.isNil
+    board = nil
+    check note.board.isNil
+    note.textView.insertTextValue("after close")
+    check note.stickyNote.text == "after close"
+
   test "notes float over the workspace and persist per folder in the config directory":
     let
       root = createTempDir("kosmo-stickies-", "")

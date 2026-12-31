@@ -411,7 +411,7 @@ proc scheduleMarkdownPreviewReconcile(controller: KosmoDockController) =
   controller.markdownReconcileScheduled = true
   var owner: BackRef[KosmoDockController]
   owner.set(controller, controller.backRefs)
-  scheduleMainThreadWork do() -> bool:
+  scheduleUiWork("reconcile Markdown previews") do() -> bool:
     let controller = owner.target
     if not controller.isNil:
       controller.markdownReconcileScheduled = false
@@ -1405,7 +1405,7 @@ proc refreshMatterHighlighting(view: KosmoEditorView) {.slot.} =
   # WeakRef is intentionally non-retaining but also non-invalidating, so it is
   # not safe for work that can outlive a detached pane.
   let owner = view
-  scheduleMainThreadWork do() -> bool:
+  scheduleUiWork("refresh Matter highlighting") do() -> bool:
     owner.matterRefreshPending = false
     if owner.matterRefreshActive:
       owner.refresh()

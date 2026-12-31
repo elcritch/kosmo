@@ -334,7 +334,9 @@ proc scheduleTmuxPoll(
     owner: backrefs.BackRef[KosmoApplication],
     connection: backrefs.BackRef[KosmoTmuxAttachment],
 ) =
-  connection{}.cancelPoll = scheduleMainThreadTimer(initDuration(milliseconds = 16)) do():
+  connection{}.cancelPoll = scheduleUiTimer(
+    "poll tmux", initDuration(milliseconds = 16)
+  ) do():
     let frontend = owner{}
     let attachment = connection{}
     if frontend.isNil or frontend.xClosed or attachment.isNil:

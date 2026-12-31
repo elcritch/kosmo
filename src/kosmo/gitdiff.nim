@@ -5,10 +5,11 @@ from std/options import Option, some, none, isSome, get
 import sigils/[core, threadProxies, threads]
 import thetos/sharedptr
 import merenda/nimkit
-import merenda/nimkit/[core as nimkitSelectors, mainthread, viewgeometry]
+import merenda/nimkit/[core as nimkitSelectors, viewgeometry]
 import merenda/foundation/[backgroundworkers, backrefs]
 import kosmo/services/git/processes
 import merenda/services/backgroundprocesses
+import ./uicallbacks
 import ./[projecttabs, readerpresentation]
 import ./themetargets
 import ./panehost
@@ -2316,7 +2317,8 @@ proc scheduleSectionLayout(panel: KosmoGitDiffPanel) =
   panel.relayoutPending = true
   var weakPanel: BackRef[KosmoGitDiffPanel]
   weakPanel.target = panel
-  scheduleMainThreadWork(
+  scheduleUiWork(
+    "lay out diff sections",
     proc(): bool =
       let panel = weakPanel{}
       if panel.isNil:
@@ -2402,7 +2404,8 @@ proc diffScrollGeometryChanged(panel: KosmoGitDiffPanel) {.slot.} =
   panel.viewportUpdatePending = true
   var weakPanel: BackRef[KosmoGitDiffPanel]
   weakPanel.target = panel
-  scheduleMainThreadWork(
+  scheduleUiWork(
+    "refresh visible diff sections",
     proc(): bool =
       let panel = weakPanel{}
       if panel.isNil:

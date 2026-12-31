@@ -8,9 +8,10 @@ import merenda/nimkit/tables as nimkitTables
 import merenda/nimkit/[containers, drawing, themes]
 import
   merenda/nimkit/
-    [accessibility, app, controls, mainthread, responder, text, view, viewgeometry]
+    [accessibility, app, controls, responder, text, view, viewgeometry]
 from merenda/nimkit/terminal import resolveTerminalFileLocation
 import kosmo/services/agentsessions
+import ./uicallbacks
 import ./agentdefaults
 import ./readerpresentation
 import ./themetargets
@@ -1243,12 +1244,15 @@ proc documentReady(panel: KosmoAgentPanel) {.slot.} =
   # Apply the offset before the first frame of the new document is drawn.
   if panel.closed or not panel.positionTranscript():
     return
-  let weak = panel.unsafeWeakRef()
+  var owner: BackRef[KosmoAgentPanel]
+  owner.target = panel
   let version = panel.scrollVersion
-  scheduleMainThreadWork(
+  scheduleUiWork(
+    "position chat transcript",
     proc(): bool =
-      if not weak.isNil and not weak[].closed and weak[].scrollVersion == version:
-        return weak[].positionTranscript()
+      let current = owner.target
+      if not current.isNil and not current.closed and current.scrollVersion == version:
+        return current.positionTranscript()
   )
 
 proc render(panel: KosmoAgentPanel, scroll: ChatScroll = csKeep, reveal = "") =
@@ -1923,7 +1927,9 @@ proc scheduleChatPoll(panel: KosmoAgentPanel) =
     return
   var owner: backrefs.BackRef[KosmoAgentPanel]
   owner.target = panel
-  panel.cancelChatPoll = scheduleMainThreadTimer(initDuration(milliseconds = 33)) do():
+  panel.cancelChatPoll = scheduleUiTimer(
+    "poll chat", initDuration(milliseconds = 33)
+  ) do():
     let current = owner{}
     if current.isNil:
       return

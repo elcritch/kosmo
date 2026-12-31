@@ -3640,7 +3640,8 @@ proc runKosmoRequests*(initialRequests: openArray[KosmoCliOpenRequest]) =
       )
     let previousFailure = consumeKosmoUpdateFailure()
     if previousFailure.len > 0:
-      scheduleMainThreadWork(
+      scheduleUiWork(
+        "show update failure",
         proc(): bool =
           let alert = nimkit.newAlert(
             "Kosmo could not update",

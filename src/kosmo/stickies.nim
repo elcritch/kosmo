@@ -8,11 +8,12 @@ import std/[json, options, os, strutils, times, unicode]
 
 from figdraw/fignodes import RenderStroke, ZLevel, drawableFilledQuad, toDrawOps, vec2
 
-import merenda/foundation/atomicfiles
+import merenda/foundation/[atomicfiles, backrefs]
+import ./uicallbacks
 import ./shortcuts
 import
   merenda/nimkit/[
-    accessibility, app, controls, core, drawing, mainthread, responder, text, view,
+    accessibility, app, controls, core, drawing, responder, text, view,
     viewgeometry,
   ]
 
@@ -54,7 +55,7 @@ type
   KosmoStickyView* = ref object of View
     note: KosmoStickyNote
     textView: TextView
-    board: WeakRef[KosmoStickyBoard]
+    board: BackRef[KosmoStickyBoard]
     dragMode: StickyDragMode
     dragOrigin: Point
     dragStartNote: KosmoStickyNote
@@ -62,6 +63,7 @@ type
 
   KosmoStickyBoard* = ref object
     ## The notes for one window, hosted as floating subviews of `host`.
+    backRefs: BackRefSet[KosmoStickyBoard]
     host: WeakRef[View]
     storageDirectory: string
     folder: string
@@ -266,11 +268,13 @@ proc scheduleStickySave(board: KosmoStickyBoard) =
     return
   if not board.cancelSave.isNil:
     board.cancelSave()
-  let weakBoard = board.unsafeWeakRef()
-  board.cancelSave = scheduleMainThreadTimer(StickySaveDelay) do():
-    if not weakBoard.isNil:
-      weakBoard[].cancelSave = nil
-      discard weakBoard[].saveStickies()
+  var owner: BackRef[KosmoStickyBoard]
+  owner.set(board, board.backRefs)
+  board.cancelSave = scheduleUiTimer("save sticky notes", StickySaveDelay) do():
+    let current = owner.target
+    if not current.isNil:
+      current.cancelSave = nil
+      discard current.saveStickies()
 
 proc bringToFront(board: KosmoStickyBoard, view: KosmoStickyView) =
   let host = board.host()
@@ -313,7 +317,7 @@ proc removeSticky*(board: KosmoStickyBoard, view: KosmoStickyView) =
 proc stickyTextDidChange(view: KosmoStickyView, sender: DynamicAgent) {.slot.} =
   discard sender
   if not view.board.isNil:
-    view.board[].scheduleStickySave()
+    view.board{}.scheduleStickySave()
 
 proc superviewPoint(view: KosmoStickyView, point: Point): Point =
   let parent = view.superview()
@@ -498,7 +502,7 @@ protocol KosmoStickyEvents of ResponderEventProtocol:
     view.dragOrigin = view.superviewPoint(event.location)
     view.dragStartNote = view.note
     if not view.board.isNil:
-      view.board[].bringToFront(view)
+      view.board{}.bringToFront(view)
     true
 
   method mouseDragged(view: KosmoStickyView, event: MouseEvent): bool =
@@ -513,7 +517,7 @@ protocol KosmoStickyEvents of ResponderEventProtocol:
         if view.board.isNil:
           nil
         else:
-          view.board[].host()
+          view.board{}.host()
     if view.dragMode == sdmMove:
       # Store the clamped position so the note does not drift on release.
       var moved = start
@@ -529,7 +533,7 @@ protocol KosmoStickyEvents of ResponderEventProtocol:
       view.note.width = max(start.width + dx, StickyMinimumWidth)
       view.note.height = max(start.height + dy, StickyMinimumHeight)
     if not view.board.isNil:
-      view.board[].placeSticky(view)
+      view.board{}.placeSticky(view)
     true
 
   method mouseUp(view: KosmoStickyView, event: MouseEvent): bool =
@@ -540,16 +544,17 @@ protocol KosmoStickyEvents of ResponderEventProtocol:
       return false
     of sdmClose:
       if closeBoxRect(view.bounds()).contains(event.location) and not view.board.isNil:
-        view.board[].removeSticky(view)
+        view.board{}.removeSticky(view)
     of sdmMove, sdmResize:
       if view.note != view.dragStartNote and not view.board.isNil:
-        view.board[].scheduleStickySave()
+        view.board{}.scheduleStickySave()
     true
 
 proc newKosmoStickyView(
     board: KosmoStickyBoard, note: KosmoStickyNote
 ): KosmoStickyView =
-  result = KosmoStickyView(note: note, board: board.unsafeWeakRef())
+  result = KosmoStickyView(note: note)
+  result.board.set(board, board.backRefs)
   # The text view owns the live contents. Only snapshot runs when saving.
   result.note.text = ""
   result.note.styles = @[]
