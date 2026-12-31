@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- Fixed a freeze that could leave tab shortcuts, menu actions, and progress
+  indicators unresponsive after a background update failed.
+- Incomplete hunk headers in piped Git diffs remain readable.
+- The file browser skips redundant Git scans when builds change ignored files.
+- On macOS, adding and removing watched folders no longer waits for filesystem
+  events on the UI thread.
+
 ## 1.3.3
 
 - Update Merenda to 0.40.9.

@@ -15,6 +15,12 @@ type
     rescan: bool
     paths: seq[string]
 
+  WatchRegistration = object
+    handles: Table[string, WatchId]
+    changed: bool
+    reasons, unwatched, errors: seq[string]
+    activeCount: int
+
   WorkspaceWatchFilter = ref object of AgentActor
   WorkspaceWatchTicker = ref object of AgentActor
   WorkspaceWatch* = ref object of Agent
@@ -32,6 +38,8 @@ type
     active: bool
     fallback: bool
     nativeReady: bool
+    when defined(macosx):
+      registrationPending: bool
     elapsed: int
     reconciliationInterval: Duration
     lastReconciledMonoTime: MonoTime
@@ -47,11 +55,6 @@ var
 
 initLock(inboxLock)
 
-proc stopWatchBackend() {.noconv.} =
-  if ownsDmon and dmonInst.initialized:
-    deinitDmon()
-    ownsDmon = false
-
 proc startWatchBackend() =
   ## Start dmon without losing its one-shot readiness signal. The upstream
   ## helper creates the thread before entering the condition wait, allowing a
@@ -64,37 +67,6 @@ proc startWatchBackend() =
   for index in 0 ..< dmonInst.freeList.len:
     dmonInst.freeList[index] = dmonInst.freeList.len - index - 1
   dmonInst.initialized = true
-
-proc nativeWatchesReady(watch: WorkspaceWatch): bool =
-  ## macOS creates FSEvents streams synchronously but schedules and starts them
-  ## later on dmon's monitor thread. Other supported backends finish
-  ## registration before `watch` returns (or use our polling fallback).
-  if watch.nativeReady:
-    return true
-  when defined(macosx):
-    if not dmonInst.initialized:
-      return
-    # The backend holds this mutex while its CoreFoundation loop polls for up
-    # to half a second. Never make the GUI timer wait for it.
-    if not tryAcquire(dmonInst.threadLock):
-      return
-    defer:
-      release(dmonInst.threadLock)
-    var failedDirectories: seq[string]
-    block:
-      for id in watch.watches:
-        let index = int(uint32(id)) - 1
-        if index < 0 or index >= dmonInst.watches.len or dmonInst.watches[index].isNil or
-            not dmonInst.watches[index].init:
-          return
-        if not dmonInst.watches[index].started:
-          failedDirectories.add dmonInst.watches[index].rootDirUnmod
-    if failedDirectories.len > 0:
-      watch.fallback = true
-      warn "Workspace watcher using periodic fallback after FSEvents startup failure",
-        roots = watch.roots, paths = failedDirectories
-  watch.nativeReady = true
-  result = true
 
 proc didChange(
     watchId: WatchId,
@@ -118,6 +90,170 @@ proc didChange(
               changes[] = WorkspaceChanges(rescan: true)
       if filepath.len == 0:
         changes[] = WorkspaceChanges(rescan: true)
+
+proc registerDirectories(
+    token: uint, directories: seq[string], handles: var Table[string, WatchId]
+): WatchRegistration =
+  var removed: seq[string]
+  for directory, id in handles:
+    if directory notin directories:
+      unwatch(id)
+      removed.add directory
+  for directory in removed:
+    handles.del(directory)
+  result.changed = removed.len > 0
+  when defined(linux):
+    # dmon 0.5.0 concatenates absolute event paths when watching newly created
+    # directories, asserting in its monitor thread. Do not crash the application.
+    if directories.len > 0:
+      result.reasons.add "Linux native backend disabled"
+      result.unwatched = directories
+  else:
+    let flags: set[WatchFlags] =
+      when defined(macosx):
+        {WatchFlags.Recursive}
+      else:
+        {}
+    for directory in directories:
+      if directory in handles:
+        continue
+      var reason: string
+      if not dirExists(directory):
+        reason = "directory does not exist"
+      elif dmonInst.numWatches >= dmonInst.watches.len:
+        reason = "process-wide watch limit"
+      else:
+        try:
+          handles[directory] =
+            dmon.watch(directory, didChange, flags, cast[pointer](token))
+          result.changed = true
+          continue
+        except CatchableError as error:
+          reason = "native registration failed"
+          result.errors.add error.msg
+      if reason notin result.reasons:
+        result.reasons.add reason
+      result.unwatched.add directory
+  result.handles = handles
+  result.activeCount = dmonInst.numWatches
+
+proc applyRegistration(watch: WorkspaceWatch, registration: sink WatchRegistration) =
+  let wasFallback = watch.fallback
+  watch.fallback = registration.unwatched.len > 0
+  watch.handles = move registration.handles
+  watch.watches.setLen(0)
+  for id in watch.handles.values:
+    watch.watches.add id
+  if watch.fallback and (not wasFallback or registration.changed):
+    warn "Workspace watcher using periodic fallback",
+      roots = watch.roots,
+      reasons = registration.reasons,
+      paths = registration.unwatched,
+      errors = registration.errors,
+      requestedNativeWatches = watch.handles.len + registration.unwatched.len,
+      activeNativeWatches = registration.activeCount,
+      nativeWatchLimit = dmonInst.watches.len
+  elif wasFallback and not watch.fallback:
+    info "Workspace watcher registered all native paths", roots = watch.roots
+  if registration.changed:
+    withLock inboxLock:
+      inbox[watch.token] = WorkspaceChanges(rescan: true)
+
+when defined(macosx):
+  # dmon holds its mutex across CFRunLoopRunInMode for up to 500 ms. Serialize
+  # all watch/unwatch calls on one thread. Never take that mutex under inboxLock:
+  # dmon delivers callbacks with its own mutex held.
+  var
+    registrar: Thread[void]
+    registrarStarted, registrarStopping: bool
+    registrationReady: Cond
+    pendingRegistrations: OrderedTable[uint, seq[string]]
+    completedRegistrations: Table[uint, WatchRegistration]
+
+  proc registrationLoop() {.thread.} =
+    {.cast(gcsafe).}:
+      var subscriptions: Table[uint, Table[string, WatchId]]
+      while true:
+        var
+          token: uint
+          directories: seq[string]
+        withLock inboxLock:
+          while pendingRegistrations.len == 0 and not registrarStopping:
+            wait(registrationReady, inboxLock)
+          if registrarStopping:
+            return
+          for key in pendingRegistrations.keys:
+            token = key
+            break
+          discard pendingRegistrations.pop(token, directories)
+
+        var registration = registerDirectories(
+          token, directories, subscriptions.mgetOrPut(token, initTable[string, WatchId]())
+        )
+        if directories.len == 0:
+          subscriptions.del(token)
+        withLock inboxLock:
+          # Replaced and closed requests still own their native handles here.
+          # The next request reconciles them, even if the GUI never polls again.
+          if token in inbox and token notin pendingRegistrations:
+            completedRegistrations[token] = move registration
+
+  proc queueRegistration(token: uint, directories: sink seq[string]) =
+    withLock inboxLock:
+      completedRegistrations.del(token)
+      pendingRegistrations[token] = move directories
+      signal(registrationReady)
+
+proc stopWatchBackend() {.noconv.} =
+  when defined(macosx):
+    if registrarStarted:
+      withLock inboxLock:
+        registrarStopping = true
+        signal(registrationReady)
+      joinThread(registrar)
+      deinitCond(registrationReady)
+      registrarStarted = false
+  if ownsDmon and dmonInst.initialized:
+    deinitDmon()
+    ownsDmon = false
+
+proc nativeWatchesReady(watch: WorkspaceWatch): bool =
+  ## macOS creates FSEvents streams synchronously but schedules and starts them
+  ## later on dmon's monitor thread. Other supported backends finish
+  ## registration before `watch` returns (or use our polling fallback).
+  if watch.nativeReady:
+    return true
+  when defined(macosx):
+    if watch.registrationPending:
+      var registration: WatchRegistration
+      withLock inboxLock:
+        if not completedRegistrations.pop(watch.token, registration):
+          return
+      watch.registrationPending = false
+      watch.applyRegistration(move registration)
+    if not dmonInst.initialized:
+      return
+    # The backend holds this mutex while its CoreFoundation loop polls for up
+    # to half a second. Never make the GUI timer wait for it.
+    if not tryAcquire(dmonInst.threadLock):
+      return
+    defer:
+      release(dmonInst.threadLock)
+    var failedDirectories: seq[string]
+    block:
+      for id in watch.watches:
+        let index = int(uint32(id)) - 1
+        if index < 0 or index >= dmonInst.watches.len or dmonInst.watches[index].isNil or
+            not dmonInst.watches[index].init:
+          return
+        if not dmonInst.watches[index].started:
+          failedDirectories.add dmonInst.watches[index].rootDirUnmod
+    if failedDirectories.len > 0:
+      watch.fallback = true
+      warn "Workspace watcher using periodic fallback after FSEvents startup failure",
+        roots = watch.roots, paths = failedDirectories
+  watch.nativeReady = true
+  result = true
 
 proc workspaceWatchChanged*(watch: WorkspaceWatch) {.signal.}
 proc workspaceWatchIgnoredChange*(watch: WorkspaceWatch) {.signal.}
@@ -312,8 +448,10 @@ proc setRoots*(
     nativeDirectories = nativeWatchDirectories(directories)
     coverageChanged =
       directories != watch.directories or metadataPaths != watch.metadata
-    wasFallback = watch.fallback
   if not coverageChanged:
+    when defined(macosx):
+      if watch.registrationPending:
+        return
     when defined(linux):
       return
     else:
@@ -327,74 +465,19 @@ proc setRoots*(
             break
         if registered:
           return
-  var removed: seq[string]
-  for directory, id in watch.handles:
-    if directory notin nativeDirectories:
-      unwatch(id)
-      removed.add directory
-  for directory in removed:
-    watch.handles.del(directory)
-  var registrationsChanged = removed.len > 0
   watch.metadata = metadataPaths
   watch.directories = directories
-  watch.fallback = false
   watch.nativeReady = false
-  var reasons, unwatchedDirectories, registrationErrors: seq[string]
-  when defined(linux):
-    # dmon 0.5.0 concatenates absolute event paths when watching newly created
-    # directories, asserting in its monitor thread. Do not crash the application.
-    watch.fallback = directories.len > 0
-    if watch.fallback:
-      reasons.add "Linux native backend disabled"
-      unwatchedDirectories = directories
-  else:
-    let flags: set[WatchFlags] =
-      when defined(macosx):
-        {WatchFlags.Recursive}
-      else:
-        {}
-    for directory in nativeDirectories:
-      if directory in watch.handles:
-        discard
-      elif dirExists(directory):
-        if dmonInst.numWatches >= dmonInst.watches.len:
-          watch.fallback = true
-          if "process-wide watch limit" notin reasons:
-            reasons.add "process-wide watch limit"
-          unwatchedDirectories.add directory
-        else:
-          try:
-            watch.handles[directory] =
-              dmon.watch(directory, didChange, flags, cast[pointer](watch.token))
-            registrationsChanged = true
-          except CatchableError as error:
-            watch.fallback = true
-            if "native registration failed" notin reasons:
-              reasons.add "native registration failed"
-            unwatchedDirectories.add directory
-            registrationErrors.add error.msg
-      else:
-        watch.fallback = true
-        if "directory does not exist" notin reasons:
-          reasons.add "directory does not exist"
-        unwatchedDirectories.add directory
-  watch.watches.setLen(0)
-  for id in watch.handles.values:
-    watch.watches.add id
-  if watch.fallback and (not wasFallback or coverageChanged):
-    warn "Workspace watcher using periodic fallback",
-      roots = watch.roots,
-      reasons = reasons,
-      paths = unwatchedDirectories,
-      errors = registrationErrors,
-      requestedNativeWatches = nativeDirectories.len,
-      activeNativeWatches = dmonInst.numWatches,
-      nativeWatchLimit = dmonInst.watches.len
-  elif wasFallback and not watch.fallback:
-    info "Workspace watcher registered all native paths", roots = watch.roots
-  if coverageChanged or registrationsChanged:
+  if coverageChanged:
     withLock inboxLock:
       inbox[watch.token] = WorkspaceChanges(rescan: true)
+  when defined(macosx):
+    watch.registrationPending = true
+    queueRegistration(watch.token, nativeDirectories)
+  else:
+    watch.applyRegistration(
+      registerDirectories(watch.token, nativeDirectories, watch.handles)
+    )
 
 proc newWorkspaceWatch*(
     reconciliationInterval = DefaultWorkspaceReconciliationInterval
@@ -407,6 +490,13 @@ proc newWorkspaceWatch*(
     # Keep dmon's global backend at application lifetime, like the worker pool.
     # Windows only own watches, avoiding backend reinitialization on every close.
     addExitProc(stopWatchBackend)
+  when defined(macosx):
+    if not registrarStarted:
+      initCond(registrationReady)
+      createThread(registrar, registrationLoop)
+      registrarStarted = true
+      if not ownsDmon:
+        addExitProc(stopWatchBackend)
   inc watchUsers
   inc nextToken
   result = WorkspaceWatch(
@@ -447,14 +537,28 @@ proc close*(watch: WorkspaceWatch) =
     return
   watch.active = false
   watch.timer.cancel(backgroundTimerThread())
-  for id in watch.watches:
-    unwatch(id)
-  watch.watches.setLen(0)
-  dec watchUsers
   withLock inboxLock:
     inbox.del(watch.token)
+  when defined(macosx):
+    queueRegistration(watch.token, @[])
+  else:
+    for id in watch.watches:
+      unwatch(id)
+  watch.watches.setLen(0)
+  watch.handles.clear()
+  dec watchUsers
   watch.timer = nil
   watch.ticker = nil
   watch.filter = nil
 
-var workspaceWatchWorkerLifetime {.used.}: BackgroundWorkerLifetime
+type WatchBackendLifetime = object
+
+proc `=destroy`(lifetime: WatchBackendLifetime) {.raises: [].} =
+  # On a normal return ARC destroys module globals *before* exit hooks run.
+  # Join both threads while their queues and dmon's event storage still exist.
+  # Keep the idempotent exit hook for explicit quit() paths.
+  stopWatchBackend()
+
+var
+  watchBackendLifetime {.used.}: WatchBackendLifetime
+  workspaceWatchWorkerLifetime {.used.}: BackgroundWorkerLifetime
