@@ -762,7 +762,8 @@ proc newKosmoGitHubPanel(
   result.focusable = true
   discard result.withProtocol(GitHubLayout)
   result.markdownStyle = markdownStyle
-  result.markdownView.headingsToggleOnClick = true
+  # Let the text view receive clicks on linked PR headings.
+  result.markdownView.headingsToggleOnClick = false
   result.mergeStatusLabel.accessibilityIdentifier = "kosmo.github.mergeStatus"
   result.setMergeStatus("")
   for view in [

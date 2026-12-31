@@ -1,4 +1,5 @@
 import std/[json, monotimes, os, sequtils, strutils, tempfiles, times, unittest]
+from std/unicode import runeLen
 import sigils/threads
 import merenda/nimkit
 import merenda/nimkit/app/diagnostics
@@ -498,9 +499,20 @@ suite "GitHub CLI document integration":
     check renamedFirst.accessibilityValue() == "collapsed"
     check renamedSecond.accessibilityValue() == "expanded"
     check newPR.accessibilityValue() == "collapsed"
-    check "first updated" notin panel.markdownView.textStorage().stringValue()
-    check "second updated" in panel.markdownView.textStorage().stringValue()
-    check "new body" notin panel.markdownView.textStorage().stringValue()
+    let refreshedText = panel.markdownView.textStorage().stringValue()
+    check "first updated" notin refreshedText
+    check "second updated" in refreshedText
+    check "new body" notin refreshedText
+    var openedUrl: string
+    panel.linkHandler = proc(url: string): bool =
+      openedUrl = url
+      true
+    let renamedTitle = refreshedText.find("#9 Renamed first")
+    require renamedTitle >= 0
+    require panel.markdownView.textView().openLinkAtIndex(
+      refreshedText[0 ..< renamedTitle].runeLen
+    )
+    check openedUrl == "https://github.com/o/r/pull/9"
     panel.selectFilter(ghsOpen, {ghikIssue})
     require panel.waitForGitHub()
     panel.selectFilter(ghsOpen, {ghikIssue, ghikPullRequest})

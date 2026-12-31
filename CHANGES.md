@@ -4,6 +4,8 @@
 
 - Fixed a freeze that could leave tab shortcuts and editor content unresponsive
   after opening a Markdown file that ends in a blank line.
+- Click a pull request title in the GitHub view to open it on GitHub. Use the
+  disclosure arrow to expand or collapse its details.
 
 ## 1.3.2
 

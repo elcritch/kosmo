@@ -23,6 +23,12 @@ proc headingStartingWith(panel: KosmoGitHubPanel, prefix: string): View =
         child.accessibilityLabel().startsWith(prefix):
       return child
 
+proc midpoint(frame: Rect): Point =
+  initPoint(
+    frame.origin.x + frame.size.width * 0.5'f32,
+    frame.origin.y + frame.size.height * 0.5'f32,
+  )
+
 suite "Kosmo GitHub Markdown viewer":
   test "REST records distinguish issues and pull requests and preserve PR metadata":
     let issue =
@@ -251,8 +257,10 @@ suite "Kosmo GitHub Markdown viewer":
       "### \\#7 Fix \\*\\*wrapping\\*\\* \\[λ\\]\n\n" &
       "**Open** · @alice · updated 2026\\-10\\-06 · [Open issue #7 on GitHub]"
     ) in markdown
-    check "### \\#8 Improve rendering\n\n**Open** · Draft · [Open PR #8 on GitHub]" in
-      markdown
+    check (
+      "### [\\#8 Improve rendering](<https://github.com/owner/project/pull/8>)\n\n" &
+      "**Open** · Draft"
+    ) in markdown
     check "Labels: `bug`\n" in markdown
     check "`feature/viewer` → `main` · [Open diff in Kosmo](kosmo-pr-diff:8)" in
       markdown
@@ -437,36 +445,37 @@ suite "Kosmo GitHub Markdown viewer":
     panel.linkHandler = proc(link: string): bool =
       openedLink = link
       true
-    let rendered = panel.markdownView.textStorage().stringValue()
-    require rendered.find("Fix") >= 0
-    let titleIndex = rendered[0 ..< rendered.find("Fix")].runeLen
-    check not panel.markdownView.textView().openLinkAtIndex(titleIndex)
-    let
-      titleRect = panel.markdownView.textView().characterRect(titleIndex)
-      titlePoint = initPoint(
-        titleRect.origin.x + titleRect.size.width * 0.5'f32,
-        titleRect.origin.y + titleRect.size.height * 0.5'f32,
-      )
-      heading = panel.markdownView.textView().hitTest(titlePoint)
-    require not heading.isNil
-    check heading.accessibilityRole() == arDisclosureButton
-    require panel.markdownView.textView().clickAt(titlePoint)
+    let textView = panel.markdownView.textView()
+    let issueHeading = panel.headingStartingWith("#7 ")
+    require not issueHeading.isNil
+    require textView.clickAt(issueHeading.frame().midpoint)
     require panel.waitForGitHub()
     require panel.markdownView.waitForMarkdownLayout()
-    check heading.accessibilityValue() == "collapsed"
+    check issueHeading.accessibilityValue() == "collapsed"
     check "A needle" notin panel.markdownView.textStorage().stringValue()
     check openedLink == ""
+    let prHeading = panel.headingStartingWith("#8 ")
+    require not prHeading.isNil
+    require textView.clickAt(prHeading.frame().midpoint)
+    require panel.waitForGitHub()
+    check prHeading.accessibilityValue() == "collapsed"
+    let collapsed = panel.markdownView.textStorage().stringValue()
+    check "Another needle" notin collapsed
+    let prTitleOffset = collapsed.find("Improve rendering")
+    require prTitleOffset >= 0
     let
-      collapsedTitleRect = panel.markdownView.textView().characterRect(titleIndex)
-      collapsedTitlePoint = initPoint(
-        collapsedTitleRect.origin.x + collapsedTitleRect.size.width * 0.5'f32,
-        collapsedTitleRect.origin.y + collapsedTitleRect.size.height * 0.5'f32,
-      )
-    require panel.markdownView.textView().hitTest(collapsedTitlePoint) == heading
-    require panel.markdownView.textView().clickAt(collapsedTitlePoint)
+      prTitleIndex = collapsed[0 ..< prTitleOffset].runeLen
+      prTitlePoint = textView.characterRect(prTitleIndex).midpoint
+    discard textView.clickAt(prTitlePoint)
+    check openedLink == "https://github.com/owner/project/pull/8"
+    check prHeading.accessibilityValue() == "collapsed"
+    require textView.clickAt(prHeading.frame().midpoint)
+    require panel.waitForGitHub()
+    check prHeading.accessibilityValue() == "expanded"
+    require textView.clickAt(issueHeading.frame().midpoint)
     require panel.waitForGitHub()
     require panel.markdownView.waitForMarkdownLayout()
-    check heading.accessibilityValue() == "expanded"
+    check issueHeading.accessibilityValue() == "expanded"
     let expanded = panel.markdownView.textStorage().stringValue()
     require expanded.find("Open issue #7 on GitHub") >= 0
     let issueLinkIndex =
