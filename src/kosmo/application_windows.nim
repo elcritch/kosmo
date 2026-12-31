@@ -3044,6 +3044,8 @@ proc newKosmoApplication*(
           "Created worktree at " & output
         of gitstatus.GitRepositoryAction.RemoveWorktree:
           "Removed worktree"
+        of gitstatus.GitRepositoryAction.DetachWorktree:
+          "Detached worktree from " & branch
         else:
           "Updated " & branch & " from origin"
       else:
@@ -3055,6 +3057,8 @@ proc newKosmoApplication*(
           "Could not create worktree"
         of gitstatus.GitRepositoryAction.RemoveWorktree:
           "Could not remove worktree"
+        of gitstatus.GitRepositoryAction.DetachWorktree:
+          "Could not detach worktree"
         else:
           "Git update failed"
     if code != 0:

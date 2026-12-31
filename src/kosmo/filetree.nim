@@ -48,6 +48,7 @@ type
     CopyName
     CheckOutRemote
     PullCurrent
+    DetachWorktree
     UpdateBranch
 
   FileTreeSearchEntry = object
@@ -1106,12 +1107,15 @@ proc branchActionItem(
     of BranchMenuAction.CheckOutRemote:
       if not panel.onCheckOutRemoteBranch.isNil:
         panel.onCheckOutRemoteBranch(root, branch)
-    of BranchMenuAction.PullCurrent, BranchMenuAction.UpdateBranch:
+    of BranchMenuAction.PullCurrent, BranchMenuAction.UpdateBranch,
+        BranchMenuAction.DetachWorktree:
       if not panel.onUpdateRepository.isNil:
         let action =
           case branchAction
           of BranchMenuAction.PullCurrent:
             gitstatus.GitRepositoryAction.PullCurrentBranch
+          of BranchMenuAction.DetachWorktree:
+            gitstatus.GitRepositoryAction.DetachWorktree
           else:
             gitstatus.GitRepositoryAction.UpdateBranch
         panel.onUpdateRepository(root, branch, action)
@@ -1473,6 +1477,16 @@ proc updateBranches(panel: FileBrowserPanel) =
     discard actions.add(
       branchRemovalItem(
         panel, root, snapshot.cleanupBase, "Clean Up All…", merged, true, true
+      )
+    )
+    discard actions.add(
+      branchActionItem(
+        panel,
+        root,
+        snapshot.branch,
+        "Detach Worktree",
+        BranchMenuAction.DetachWorktree,
+        snapshot.branch in snapshot.branches,
       )
     )
     update.submenu = actions

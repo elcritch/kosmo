@@ -9,6 +9,9 @@
 - Choose **Open Terminal** from a project root’s context menu to start an
   integrated terminal in that directory.
 
+- Choose **Detach Worktree** in the file browser’s Git menu under **Repository**
+  to release the checked-out branch while keeping the current commit and local edits.
+
 ## 1.3.1
 
 - Windows downloads are paused while its known issues are fixed, and were removed

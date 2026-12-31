@@ -51,6 +51,7 @@ type
     DeleteBranch
     CreateWorktree
     RemoveWorktree
+    DetachWorktree
 
   GitActionRequest = object
     branch: string
@@ -260,6 +261,8 @@ proc gitActionArguments(
     root, branch: string, action: GitRepositoryAction
 ): seq[string] =
   case action
+  of GitRepositoryAction.DetachWorktree:
+    @["switch", "--detach", "HEAD"]
   of GitRepositoryAction.SwitchBranch:
     @["switch", "--no-guess", "--", branch]
   of GitRepositoryAction.CheckOutRemoteBranch:
@@ -372,6 +375,7 @@ proc performGitAction*(
   action in {
     GitRepositoryAction.SwitchBranch, GitRepositoryAction.CheckOutRemoteBranch,
     GitRepositoryAction.PullCurrentBranch, GitRepositoryAction.UpdateBranch,
+    GitRepositoryAction.DetachWorktree,
   } and service.queueGitAction(root, action, GitActionRequest(branch: branch))
 
 proc removeBranches*(
