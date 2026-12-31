@@ -1882,6 +1882,15 @@ proc updateProjectWindowTitle(frontend: KosmoApplication)
 proc syncStickyFolder(frontend: KosmoApplication)
 proc newStickyNote*(frontend: KosmoApplication): KosmoStickyView {.discardable.}
 
+proc openTerminalAtDirectory(frontend: KosmoApplication, directory: string) =
+  let controller = frontend.dockController
+  if controller.isNil:
+    return
+  discard controller.openTerminal(
+    controller.activePaneGroup(),
+    nimkit.initTerminalSpawnOptions(workingDirectory = directory),
+  )
+
 proc performFileTreeAction(
     frontend: KosmoApplication, path: string, action: FileTreeItemAction
 ) =
@@ -1896,6 +1905,12 @@ proc performFileTreeAction(
     return
   if action == ftiaGitDiff:
     discard frontend.showGitDiff(path)
+    return
+  if action == ftiaGitHub:
+    discard frontend.showGitHub(path)
+    return
+  if action == ftiaOpenTerminal:
+    frontend.openTerminalAtDirectory(path)
     return
   if action == ftiaAgentSessions:
     discard frontend.showAgentSessions(path)
@@ -2994,13 +3009,8 @@ proc newKosmoApplication*(
       opensCreatedWorktree = choice.open
       frontendRef{}.statusLabel.text = "Creating worktree…"
   fileBrowserPanel.onOpenTerminal = proc(directory: string) =
-    if frontendRef.isNil or frontendRef{}.dockController.isNil:
-      return
-    let controller = frontendRef{}.dockController
-    discard controller.openTerminal(
-      controller.activePaneGroup(),
-      nimkit.initTerminalSpawnOptions(workingDirectory = directory),
-    )
+    if not frontendRef.isNil:
+      frontendRef{}.openTerminalAtDirectory(directory)
   fileBrowserPanel.onRemoveWorktree = proc(
       root: string, worktree: gitstatus.GitWorktreeInfo
   ) =
@@ -3034,6 +3044,8 @@ proc newKosmoApplication*(
           "Created worktree at " & output
         of gitstatus.GitRepositoryAction.RemoveWorktree:
           "Removed worktree"
+        of gitstatus.GitRepositoryAction.DetachWorktree:
+          "Detached worktree from " & branch
         else:
           "Updated " & branch & " from origin"
       else:
@@ -3045,6 +3057,8 @@ proc newKosmoApplication*(
           "Could not create worktree"
         of gitstatus.GitRepositoryAction.RemoveWorktree:
           "Could not remove worktree"
+        of gitstatus.GitRepositoryAction.DetachWorktree:
+          "Could not detach worktree"
         else:
           "Git update failed"
     if code != 0:

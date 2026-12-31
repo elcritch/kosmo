@@ -194,6 +194,40 @@ suite "nimkit Git status service":
     check "topic/new" in service.lastSnapshot().branches
     check service.lastSnapshot().worktrees.len == 2
 
+  test "detaching a linked worktree preserves HEAD and local changes":
+    let
+      workspace = createTempDir("kosmo-detach-worktree-", "")
+      root = workspace / "repo"
+      linked = workspace / "linked"
+      service = newGitStatusService(refreshInterval = initDuration())
+      spy = GitStatusSpy()
+    defer:
+      service.close()
+      removeDir(workspace)
+    createDir(root)
+    root.initializeRepository()
+    discard runGit(root, ["worktree", "add", "-b", "topic", linked])
+    let head = runGit(linked, ["rev-parse", "HEAD"])
+    writeFile(linked / "tracked.nim", "staged change")
+    discard runGit(linked, ["add", "tracked.nim"])
+    writeFile(linked / "tracked.nim", "unstaged change")
+    writeFile(linked / "scratch.txt", "untracked change")
+    let before = runGit(linked, ["status", "--porcelain"])
+    service.connect(gitRepositoryDidUpdate, spy, rememberGitUpdate)
+    service.rootPath = linked
+    require service.waitForIdle(timeoutMilliseconds = 10_000)
+    require service.performGitAction(
+      linked, "topic", GitRepositoryAction.DetachWorktree
+    )
+    require service.waitForIdle(timeoutMilliseconds = 10_000)
+    check spy.updateCount == 1
+    check spy.updateCode == 0
+    check runGit(linked, ["branch", "--show-current"]).strip().len == 0
+    check runGit(linked, ["rev-parse", "HEAD"]) == head
+    check runGit(linked, ["status", "--porcelain"]) == before
+    check service.lastSnapshot().worktrees.anyIt(it.current and it.detached)
+    discard runGit(root, ["switch", "topic"])
+
   test "parses detached locked and prunable worktree records":
     let worktrees = parseGitWorktreeList(
       "worktree /repo\0HEAD a\0branch refs/heads/main\0\0" &

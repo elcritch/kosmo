@@ -13,6 +13,8 @@ case ${1:?expected native or cross} in
   cross)
     arch="$other_arch"
     export MERENDA_MACOS_ARCH="$arch"
+    # Binny reads layouts from the library built for this runner.
+    export MERENDA_LAYOUT_LIBRARY="$RUNNER_TEMP/kosmo-macos-${native_arch/x86_64/amd64}/libmerenda_nimkit.dylib"
     ;;
   *) echo "Unknown Mac build: $1" >&2; exit 1 ;;
 esac

@@ -32,10 +32,12 @@ type
     ftiaRename
     ftiaDelete
     ftiaGitDiff
+    ftiaGitHub
     ftiaAgentSessions
     ftiaRemoveRoot
     ftiaCopyFullPath
     ftiaCopyRelativePath
+    ftiaOpenTerminal
 
   FileTreeItemActionHandler* =
     proc(path: string, action: FileTreeItemAction) {.closure.}
@@ -46,6 +48,7 @@ type
     CopyName
     CheckOutRemote
     PullCurrent
+    DetachWorktree
     UpdateBranch
 
   FileTreeSearchEntry = object
@@ -583,8 +586,8 @@ proc itemContextMenu*(tree: FileTree, path: string): nimkit.Menu =
   var actions =
     @[ftiaRename, ftiaDelete, ftiaGitDiff, ftiaCopyFullPath, ftiaCopyRelativePath]
   if path in tree.xRootPaths:
-    # Each root has its own Agent sessions tab, opened in that directory.
-    actions.add [ftiaAgentSessions, ftiaRemoveRoot]
+    actions.insert(ftiaGitHub, actions.find(ftiaGitDiff) + 1)
+    actions.add [ftiaOpenTerminal, ftiaAgentSessions, ftiaRemoveRoot]
   for action in actions:
     let
       title =
@@ -592,6 +595,8 @@ proc itemContextMenu*(tree: FileTree, path: string): nimkit.Menu =
         of ftiaRename: "Rename…"
         of ftiaDelete: "Delete…"
         of ftiaGitDiff: "Git Diff"
+        of ftiaGitHub: "GitHub"
+        of ftiaOpenTerminal: "Open Terminal"
         of ftiaAgentSessions: "Agent Sessions"
         of ftiaRemoveRoot: "Remove Project Root"
         of ftiaCopyFullPath: "Copy Full Path"
@@ -1102,12 +1107,15 @@ proc branchActionItem(
     of BranchMenuAction.CheckOutRemote:
       if not panel.onCheckOutRemoteBranch.isNil:
         panel.onCheckOutRemoteBranch(root, branch)
-    of BranchMenuAction.PullCurrent, BranchMenuAction.UpdateBranch:
+    of BranchMenuAction.PullCurrent, BranchMenuAction.UpdateBranch,
+        BranchMenuAction.DetachWorktree:
       if not panel.onUpdateRepository.isNil:
         let action =
           case branchAction
           of BranchMenuAction.PullCurrent:
             gitstatus.GitRepositoryAction.PullCurrentBranch
+          of BranchMenuAction.DetachWorktree:
+            gitstatus.GitRepositoryAction.DetachWorktree
           else:
             gitstatus.GitRepositoryAction.UpdateBranch
         panel.onUpdateRepository(root, branch, action)
@@ -1463,6 +1471,16 @@ proc updateBranches(panel: FileBrowserPanel) =
         gitstatus.GitWorktreeRequest(
           createBranch: true, base: if base in snapshot.branches: base else: ""
         ),
+      )
+    )
+    discard actions.add(
+      branchActionItem(
+        panel,
+        root,
+        snapshot.branch,
+        "Detach Worktree",
+        BranchMenuAction.DetachWorktree,
+        snapshot.branch in snapshot.branches,
       )
     )
     actions.addSeparator()

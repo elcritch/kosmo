@@ -1,5 +1,17 @@
 # Changes
 
+## 1.3.2
+
+- Markdown previews and agent chats scroll more smoothly under CPU load with
+  Merenda 0.40.7.
+- Right-click a project root in the file browser and choose **GitHub** to open its
+  issues and pull requests.
+- Choose **Open Terminal** from a project root’s context menu to start an
+  integrated terminal in that directory.
+
+- Choose **Detach Worktree** in the file browser’s Git menu under **Repository**
+  to release the checked-out branch while keeping the current commit and local edits.
+
 ## 1.3.1
 
 - Windows downloads are paused while its known issues are fixed, and were removed

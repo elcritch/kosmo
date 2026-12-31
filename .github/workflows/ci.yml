@@ -65,7 +65,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang xvfb xauth tmux libssl-dev libx11-xcb-dev libxcb1-dev libxcursor-dev \
             libxkbcommon-dev libxrender-dev libgl1-mesa-dev libgles2-mesa-dev \
-            libegl1-mesa-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri \
+            libegl1-mesa-dev libwayland-dev libwayland-egl-backend-dev \
+            mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri \
             libglx-mesa0 libegl-mesa0 libgles2
 
       - name: Install tmux on macOS
@@ -102,10 +103,10 @@ jobs:
             !deps/.nimcache
           key: deps-${{ runner.os }}-${{ runner.arch }}-nim2.4.4-${{ hashFiles('kosmo.nimble', 'atlas.config') }}
 
-      - name: Fetch prebuilt NimKit
+      - name: Prepare NimKit for tests
         env:
           NIM_VERSION: 2.4.4
-        run: bash .github/scripts/fetch-nimkit.sh
+        run: bash .github/scripts/build-release-apps.sh nimkit
 
       - name: Check test imports
         run: nim e --skipParentCfg:on --skipProjCfg:on .github/scripts/check_test_imports.nims
@@ -253,10 +254,10 @@ jobs:
         run: atlas install -tuk
 
       # Compiling needs only the bindings. The tests load the DLL when they run.
-      - name: Fetch prebuilt NimKit
+      - name: Prepare NimKit for tests
         env:
           KOSMO_WINDOWS_BUILD: true
-        run: bash .github/scripts/fetch-nimkit.sh
+        run: bash .github/scripts/build-release-apps.sh nimkit
 
       - name: Compile
         run: bash .github/scripts/build-windows-tests.sh t${{ matrix.group }}

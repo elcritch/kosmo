@@ -324,6 +324,7 @@ suite "Kosmo file tree interactions":
     panel.onUpdateRepository = proc(
         target, branch: string, action: GitRepositoryAction
     ) =
+      check target == root
       updated.add (branch, action)
     require fetch.perform(nil)
     check updated == @[("main", GitRepositoryAction.UpdateBranch)]
@@ -386,6 +387,11 @@ suite "Kosmo file tree interactions":
     require newWorktree.perform(nil)
     check requests[^1] == GitWorktreeRequest(base: "main", createBranch: true)
     check repository[^1].title == "Clean Up All…"
+    let detach = repository[5]
+    check detach.title == "Detach Worktree"
+    check detach.enabled
+    require detach.perform(nil)
+    check updated[^1] == ("work", GitRepositoryAction.DetachWorktree)
 
     let removal = linkedActions[^1]
     check removal.title == "Remove Worktree " & linked.path.lastPathPart() & "…"
@@ -1293,7 +1299,7 @@ suite "Kosmo file browser item actions":
     discard window.rightMouseDownAt(tree.pointToWindow(initPoint(120, 170)))
     check tree.menu().isNil
 
-  test "project root context menus retain the clicked root for removal":
+  test "project root context menus retain the clicked root for project actions":
     let
       root = createTempDir("kosmo-root-context-", "")
       nested = root / "nested"
@@ -1316,16 +1322,26 @@ suite "Kosmo file browser item actions":
     )
     let menu = tree.menu()
     require not menu.isNil
-    require menu.items().len == 7
+    require menu.items().len == 9
     check not menu.items()[0].enabled
     check not menu.items()[1].enabled
+    check menu.items()[2].title == "Git Diff"
+    let gitHubItem = menu.items()[3]
+    check gitHubItem.title == "GitHub"
+    check gitHubItem.enabled
+    let terminalItem = menu.items()[^3]
+    check terminalItem.title == "Open Terminal"
+    check terminalItem.enabled
     check menu.items()[^2].title == "Agent Sessions"
     let removeItem = menu.items()[^1]
     check removeItem.title == "Remove Project Root"
     check removeItem.enabled
     discard tree.selectItemWithIdentifier(nested)
+    require gitHubItem.perform(window)
+    require terminalItem.perform(window)
     require removeItem.perform(window)
-    check actions == @[(root, ftiaRemoveRoot)]
+    check actions ==
+      @[(root, ftiaGitHub), (root, ftiaOpenTerminal), (root, ftiaRemoveRoot)]
     require window.dispatchKeyDown(KeyEvent(key: keyEscape, keyCode: keyEscape.ord))
 
   test "revealing the active file opens the sidebar and scrolls to its nested row":
