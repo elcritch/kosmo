@@ -351,17 +351,27 @@ proc rebuildSearchIndex(tree: FileTree) =
   if tree.xSearchIndexValid:
     return
   tree.xSearchEntries.setLen(0)
-  var seen = initHashSet[string]()
-  for root in tree.xRootPaths:
-    for relative in projectFiles(
-      root, includeIgnored = tree.xDisplayMode == FileTreeDisplayMode.AllFiles
-    ):
-      let path = root / relative
-      if path notin seen:
-        seen.incl path
-        tree.xSearchEntries.add FileTreeSearchEntry(
-          path: path, name: path.fileBrowserDisplayName(), hidden: tree.hiddenPath(path)
-        )
+  proc addEntry(path: string) =
+    tree.xSearchEntries.add FileTreeSearchEntry(
+      path: path, name: path.fileBrowserDisplayName(), hidden: tree.hiddenPath(path)
+    )
+
+  let includeIgnored = tree.xDisplayMode == FileTreeDisplayMode.AllFiles
+  if not includeIgnored and tree.xWorkspaceFiles.hasSnapshot():
+    # The worker already enumerated and deduplicated these paths. Running Git
+    # here again would block every window while applying a refresh.
+    for path in tree.xWorkspaceFiles.snapshot.paths:
+      addEntry(path)
+  else:
+    # All Files includes paths outside the inventory. Also preserve immediate
+    # filtering before the first workspace scan has completed.
+    var seen = initHashSet[string]()
+    for root in tree.xRootPaths:
+      for relative in projectFiles(root, includeIgnored = includeIgnored):
+        let path = root / relative
+        if path notin seen:
+          seen.incl path
+          addEntry(path)
   tree.xSearchIndexValid = true
 
 proc invalidateSearchIndex(tree: FileTree) =
@@ -940,6 +950,12 @@ proc refresh*(tree: FileTree) =
 proc workspaceFiles*(tree: FileTree): WorkspaceFiles =
   ## The shared workspace inventory, also used by quick open.
   tree.xWorkspaceFiles
+
+proc applyIgnoredChanges(tree: FileTree) {.slot.} =
+  tree.xChildren.clear()
+  if tree.xDisplayMode == FileTreeDisplayMode.AllFiles:
+    tree.invalidateSearchIndex()
+    tree.reloadFilteredTree()
 
 proc applyWorkspaceFiles(tree: FileTree) {.slot.} =
   tree.xChildren.clear()
@@ -1802,6 +1818,9 @@ proc newFileTree*(
   result.indentationPerLevel = indentationPerLevel
   result.xWorkspaceFiles = newWorkspaceFiles(entryLimit = directoryEntryLimit)
   result.xWorkspaceFiles.connect(workspaceFilesDidChange, result, applyWorkspaceFiles)
+  result.xWorkspaceFiles.connect(
+    workspaceIgnoredContentsDidChange, result, applyIgnoredChanges
+  )
   result.xWorkspaceFiles.connect(
     workspaceRepositoryDidChange, result, workspaceGitChanged
   )

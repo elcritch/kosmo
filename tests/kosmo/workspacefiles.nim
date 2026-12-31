@@ -275,6 +275,49 @@ suite "Kosmo shared workspace inventory":
       writeFile(waitingRoot / "created.nim", "discard\n")
       eventually(spy.changes > baseline)
 
+  test "ignored build events only refresh searches that include ignored files":
+    let
+      root = createTempDir("kosmo-filtered-inventory-", "")
+      visible = root / "needle.nim"
+      created = root / "needle-new.nim"
+      output = root / "build" / "needle.o"
+    defer:
+      removeDir(root)
+    require runGitCommand(root, ["init", "-q"]).exitCode == 0
+    writeFile(root / ".gitignore", "build/\n")
+    createDir(root / "build")
+    writeFile(visible, "discard\n")
+    let
+      tree = newFileTree(root)
+      files = tree.workspaceFiles
+      inventory = InventorySpy()
+    defer:
+      files.close()
+    require files.waitForFiles()
+    files.startMonitoring()
+    files.connect(workspaceFilesDidChange, inventory, changed)
+    # Until a real inventory change is delivered the filter should use the
+    # worker snapshot, even if a fresh Git listing would include another file.
+    writeFile(created, "discard\n")
+    tree.displayMode = FileTreeDisplayMode.VisibleFiles
+    tree.filterText = "needle"
+    check tree.rowForItem(visible) >= 0
+    check tree.rowForItem(created) < 0
+    emit files.watch.workspaceWatchIgnoredChange()
+    check inventory.changes == 0
+    check tree.rowForItem(created) < 0
+    tree.displayMode = FileTreeDisplayMode.AllFiles
+    check tree.rowForItem(output) < 0
+    writeFile(output, "rebuilt")
+    emit files.watch.workspaceWatchIgnoredChange()
+    check inventory.changes == 0
+    check tree.rowForItem(output) >= 0
+    tree.displayMode = FileTreeDisplayMode.VisibleFiles
+    files.refresh()
+    require files.waitForFiles()
+    check tree.rowForItem(created) >= 0
+    check tree.rowForItem(output) < 0
+
   test "browser and quick open share updates and keep their visibility policies":
     let root = createTempDir("kosmo-shared-inventory-", "")
     defer:
