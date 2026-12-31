@@ -730,6 +730,11 @@ suite "Kosmo Matter highlighting":
     check buffer.cell(closing.column, closing.row).style.fg !=
       buffer.cell(body.column, body.row).style.fg
 
+  test "Moe highlights Markdown ending in a blank line":
+    checkDistinctHighlight(
+      "blank-line.md", "# Heading\nPlain body\n\n", "Heading", "Plain body"
+    )
+
   test "Moe preserves fenced Markdown backgrounds after Matter":
     let
       source = "# Heading\n```sh\necho $HOME\n```\n## After shell\nPlain body\n"

@@ -3136,7 +3136,11 @@ proc scheduleMatterHighlighting(editor: KosmoEditor) =
         not buffer.highlightNeedsUpdate:
       continue
     block:
-      let text = buffer.getTextString()
+      var text = buffer.getTextString()
+      # Moe adds a file terminator when the last logical line is empty.
+      # Matter splits on every newline, so keep only the row separators.
+      if text.endsWith('\n'):
+        text.setLen(text.len - 1)
       editor.matterSyntaxFallback.refreshMatterFallbackSnapshot(buffer, text)
     let requestId = editor.matterHighlighting.requestMatterHighlightFromProvider(
       int(buffer.id), buffer.contentVersion, buffer.language, buffer.fullPathString

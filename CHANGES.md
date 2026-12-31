@@ -1,5 +1,10 @@
 # Changes
 
+## 1.3.3
+
+- Fixed a freeze that could leave tab shortcuts and editor content unresponsive
+  after opening a Markdown file that ends in a blank line.
+
 ## 1.3.2
 
 - Markdown previews and agent chats scroll more smoothly under CPU load with
