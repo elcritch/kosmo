@@ -469,10 +469,10 @@ suite "Kosmo GitHub Markdown viewer":
     discard textView.clickAt(prTitlePoint)
     check openedLink == "https://github.com/owner/project/pull/8"
     check prHeading.accessibilityValue() == "collapsed"
-    require textView.clickAt(prHeading.frame().midpoint)
+    require prHeading.accessibilityPerformAction(AccessibilityActionExpand)
     require panel.waitForGitHub()
     check prHeading.accessibilityValue() == "expanded"
-    require textView.clickAt(issueHeading.frame().midpoint)
+    require issueHeading.accessibilityPerformAction(AccessibilityActionExpand)
     require panel.waitForGitHub()
     require panel.markdownView.waitForMarkdownLayout()
     check issueHeading.accessibilityValue() == "expanded"
