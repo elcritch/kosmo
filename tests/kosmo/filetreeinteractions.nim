@@ -386,8 +386,8 @@ suite "Kosmo file tree interactions":
     check newWorktree.title == "New Worktree…"
     require newWorktree.perform(nil)
     check requests[^1] == GitWorktreeRequest(base: "main", createBranch: true)
-    check repository[^2].title == "Clean Up All…"
-    let detach = repository[^1]
+    check repository[^1].title == "Clean Up All…"
+    let detach = repository[5]
     check detach.title == "Detach Worktree"
     check detach.enabled
     require detach.perform(nil)

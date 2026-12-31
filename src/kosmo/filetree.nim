@@ -1473,12 +1473,6 @@ proc updateBranches(panel: FileBrowserPanel) =
         ),
       )
     )
-    actions.addSeparator()
-    discard actions.add(
-      branchRemovalItem(
-        panel, root, snapshot.cleanupBase, "Clean Up All…", merged, true, true
-      )
-    )
     discard actions.add(
       branchActionItem(
         panel,
@@ -1487,6 +1481,12 @@ proc updateBranches(panel: FileBrowserPanel) =
         "Detach Worktree",
         BranchMenuAction.DetachWorktree,
         snapshot.branch in snapshot.branches,
+      )
+    )
+    actions.addSeparator()
+    discard actions.add(
+      branchRemovalItem(
+        panel, root, snapshot.cleanupBase, "Clean Up All…", merged, true, true
       )
     )
     update.submenu = actions
