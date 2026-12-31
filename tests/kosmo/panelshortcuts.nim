@@ -1,8 +1,10 @@
 ## Synthetic user-input coverage for Kosmo's directional and numbered panel shortcuts.
-import std/[options, os, strutils, tempfiles, unittest]
+import std/[options, os, strutils, tempfiles, times, unittest]
 
 import merenda/nimkit
 import kosmo
+import kosmo/uicallbacks
+from merenda/nimkit/mainthread import drainMainThreadWork
 import kosmo/services/filesystem/workspacefiles
 
 proc commandNumberEvent(number: range[1 .. 8]): KeyEvent =
@@ -31,6 +33,53 @@ proc primaryShiftKeyEvent(key: Key): KeyEvent =
   )
 
 suite "Kosmo synthetic panel shortcuts":
+  test "failed callbacks leave tab actions and subsequent frame work responsive":
+    let
+      app = newApplication("Kosmo callback recovery")
+      frontend = newKosmoApplication(app, monitorsGitStatus = false)
+      tabs = frontend.documentTabs
+      spinner = newProgressIndicator()
+    defer:
+      frontend.close()
+    app.presentSyntheticWindow(frontend)
+    require frontend.newEditorTab()
+    if tabs.len < 2:
+      require frontend.newEditorTab()
+    let
+      previous = app.windowsMenu()[KosmoPreviousTabAction]
+      initial = tabs.selectedIndex
+    require not previous.isNil
+    var failures, chunks: int
+    scheduleUiWork("test failing work") do() -> bool:
+      inc failures
+      raise newException(ValueError, "test work failed")
+    scheduleUiWork("test continuation") do() -> bool:
+      inc chunks
+      return chunks == 1
+    discard scheduleUiTimer("test failing timer", initDuration()) do():
+      inc failures
+      when compileOption("panics"):
+        raise newException(ValueError, "test timer failed")
+      else:
+        raise newException(IndexDefect, "test timer failed")
+    discard scheduleUiTimer("test menu action", initDuration()) do():
+      discard previous.perform(nil)
+      spinner.animationPhase = 0.75
+    let cancel = scheduleUiTimer("test cancellation", initDuration()) do():
+      inc failures
+    cancel()
+    discard drainMainThreadWork()
+    check failures == 2
+    check chunks == 1
+    check tabs.selectedIndex != initial
+    check spinner.animationPhase == 0.75
+    let afterMenu = tabs.selectedIndex
+    require frontend.window.dispatchKeyDown(primaryShiftKeyEvent(keyLeftBracket))
+    check tabs.selectedIndex != afterMenu
+    discard drainMainThreadWork()
+    check chunks == 2
+    check failures == 2
+
   test "show terminal shortcut reveals an existing hidden tab without splitting":
     let
       app = newApplication("Kosmo Show Terminal Shortcut")

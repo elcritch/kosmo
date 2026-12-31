@@ -4,6 +4,7 @@ import
     unittest,
   ]
 import dmon
+import ../support/mainthreadpolling
 import sigils/[core, threads]
 import merenda/nimkit
 import kosmo/services/git/[processes, status]
@@ -24,7 +25,7 @@ template eventually(condition: untyped) =
   block:
     let deadline = getMonoTime() + initDuration(seconds = 60)
     while not (condition) and getMonoTime() < deadline:
-      discard getCurrentSigilThread().pollAll(NonBlocking)
+      pollMainThread()
       sleep(10)
     require condition
 
@@ -135,6 +136,7 @@ suite "Kosmo shared workspace inventory":
     watch.setRoots([root], folders)
     check watch.directories.len == 64
     check watch.metadata.len == 0
+    eventually(watch.nativeReady)
     check watch.watches.len <= 64
     let rootHandle = watch.handles.getOrDefault(root)
     createDir(root / ".git" / "objects" / "pack")
@@ -144,9 +146,41 @@ suite "Kosmo shared workspace inventory":
     check root / ".git" / "refs" / "heads" / "feature" in watch.metadata
     check root / ".git" / "objects" notin watch.directories
     when not defined(linux):
+      eventually(watch.nativeReady)
       check uint32(watch.handles[root]) == uint32(rootHandle)
 
   when defined(macosx):
+    test "closing during registration releases all native handles without polling":
+      let
+        root = createTempDir("kosmo-native-watch-close-", "")
+        first = root / "first"
+        second = root / "second"
+        closing = newWorkspaceWatch()
+        surviving = newWorkspaceWatch()
+      defer:
+        closing.close()
+        surviving.close()
+        removeDir(root)
+      createDir(first)
+      createDir(second)
+      closing.setRoots([first])
+      eventually(closing.nativeReady)
+      require closing.handles.len == 1
+      closing.setRoots([second])
+      require closing.registrationPending
+      closing.close()
+      # Registrations run in order. When the surviving subscription is ready,
+      # the preceding close must have released both old and in-flight handles.
+      surviving.setRoots([first])
+      surviving.setRoots([second])
+      eventually(surviving.nativeReady)
+      check surviving.handles.len == 1
+      check second in surviving.handles
+      withLock dmonInst.threadLock:
+        for state in dmonInst.watches:
+          if not state.isNil:
+            check state.userData != cast[pointer](closing.token)
+
     test "nested directories in two workspaces keep native monitoring":
       let
         root = createTempDir("kosmo-multiple-native-workspaces-", "")
@@ -232,7 +266,7 @@ suite "Kosmo shared workspace inventory":
         removeDir(root)
       watch.connect(workspaceWatchChanged, spy, changed)
       watch.setRoots([missing])
-      require watch.usesPollingFallback()
+      eventually(watch.usesPollingFallback())
       eventually(watch.nativeReady and spy.changes > 0)
       createDir(missing)
       eventually(watch.nativeReady and not watch.usesPollingFallback())
@@ -243,13 +277,11 @@ suite "Kosmo shared workspace inventory":
     test "native monitoring recovers after another workspace releases watch slots":
       let
         root = createTempDir("kosmo-native-watch-capacity-", "")
-        availableSlots = dmonInst.watches.len - dmonInst.numWatches
         waitingRoot = root / "waiting"
       defer:
         removeDir(root)
-      require availableSlots > 0
       var roots: seq[string]
-      for index in 0 ..< availableSlots:
+      for index in 0 ..< dmonInst.watches.len:
         let folder = root / $index
         createDir(folder)
         roots.add folder
@@ -263,17 +295,66 @@ suite "Kosmo shared workspace inventory":
         occupying.close()
         waiting.close()
       waiting.connect(workspaceWatchChanged, spy, changed)
+      # Wait for prior asynchronous closes before measuring available slots.
+      occupying.setRoots([roots[0]])
+      eventually(occupying.nativeReady)
+      require occupying.handles.len == 1
+      withLock dmonInst.threadLock:
+        roots.setLen(dmonInst.watches.len - dmonInst.numWatches + 1)
       occupying.setRoots(roots)
       eventually(occupying.nativeReady)
       require not occupying.usesPollingFallback()
       waiting.setRoots([waitingRoot])
-      require waiting.usesPollingFallback()
+      eventually(waiting.usesPollingFallback())
       eventually(waiting.nativeReady and spy.changes > 0)
       occupying.close()
       eventually(waiting.nativeReady and not waiting.usesPollingFallback())
       let baseline = spy.changes
       writeFile(waitingRoot / "created.nim", "discard\n")
       eventually(spy.changes > baseline)
+
+  test "ignored build events only refresh searches that include ignored files":
+    let
+      root = createTempDir("kosmo-filtered-inventory-", "")
+      visible = root / "needle.nim"
+      created = root / "needle-new.nim"
+      output = root / "build" / "needle.o"
+    defer:
+      removeDir(root)
+    require runGitCommand(root, ["init", "-q"]).exitCode == 0
+    writeFile(root / ".gitignore", "build/\n")
+    createDir(root / "build")
+    writeFile(visible, "discard\n")
+    let
+      tree = newFileTree(root)
+      files = tree.workspaceFiles
+      inventory = InventorySpy()
+    defer:
+      files.close()
+    require files.waitForFiles()
+    files.startMonitoring()
+    files.connect(workspaceFilesDidChange, inventory, changed)
+    # Until a real inventory change is delivered the filter should use the
+    # worker snapshot, even if a fresh Git listing would include another file.
+    writeFile(created, "discard\n")
+    tree.displayMode = FileTreeDisplayMode.VisibleFiles
+    tree.filterText = "needle"
+    check tree.rowForItem(visible) >= 0
+    check tree.rowForItem(created) < 0
+    emit files.watch.workspaceWatchIgnoredChange()
+    check inventory.changes == 0
+    check tree.rowForItem(created) < 0
+    tree.displayMode = FileTreeDisplayMode.AllFiles
+    check tree.rowForItem(output) < 0
+    writeFile(output, "rebuilt")
+    emit files.watch.workspaceWatchIgnoredChange()
+    check inventory.changes == 0
+    check tree.rowForItem(output) >= 0
+    tree.displayMode = FileTreeDisplayMode.VisibleFiles
+    files.refresh()
+    require files.waitForFiles()
+    check tree.rowForItem(created) >= 0
+    check tree.rowForItem(output) < 0
 
   test "browser and quick open share updates and keep their visibility policies":
     let root = createTempDir("kosmo-shared-inventory-", "")
@@ -389,14 +470,12 @@ suite "Kosmo shared workspace inventory":
     files.startMonitoring()
     require files.waitForFiles()
 
-    # Drain the initial dirty notification, then detach native coverage to model
-    # filesystem notifications that never arrive.
+    # Hold delivery after setup to model missed events without changing the
+    # native handles owned by the registration thread.
     eventually(repositorySpy.changes > 0 and not files.isLoading())
     require not files.watch.isNil
     eventually(files.watch.nativeReady)
-    for id in files.watch.watches:
-      unwatch(id)
-    files.watch.watches.setLen(0)
+    files.watch.filtering = true
     files.watch.fallback = false
     files.watch.markReconciled()
 

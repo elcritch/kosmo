@@ -174,6 +174,7 @@ proc readWorkspaceFiles(roots: seq[string], generation: uint64): WorkspaceFileSn
           result.directories.add parent
         parent = parent.parentDir()
 
+proc workspaceIgnoredContentsDidChange*(files: WorkspaceFiles) {.signal.}
 proc workspaceFilesDidChange*(files: WorkspaceFiles) {.signal.}
 proc workspaceRepositoryDidChange*(files: WorkspaceFiles) {.signal.}
 proc workspacePulse*(files: WorkspaceFiles) {.signal.}
@@ -203,7 +204,7 @@ proc ignoredContentsChanged(files: WorkspaceFiles) {.slot.} =
     # Ignored folders may be expanded in the browser even though they do not
     # belong to the indexed inventory or repository diff.
     files.fallback.invalidate()
-    emit files.workspaceFilesDidChange()
+    emit files.workspaceIgnoredContentsDidChange()
 
 proc watchPulse(files: WorkspaceFiles) {.slot.} =
   if not files.closed:
@@ -264,6 +265,10 @@ proc newWorkspaceFiles*(
 
 proc snapshot*(files: WorkspaceFiles): lent WorkspaceFileSnapshot =
   files.current
+
+proc hasSnapshot*(files: WorkspaceFiles): bool =
+  ## The last inventory remains usable while a refresh of the same roots runs.
+  files.current.generation != 0
 
 proc isLoading*(files: WorkspaceFiles): bool =
   files.active or files.pending

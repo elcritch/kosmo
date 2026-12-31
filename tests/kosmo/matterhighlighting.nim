@@ -127,6 +127,33 @@ template checkDistinctHighlight(fileName, source, firstNeedle, secondNeedle: str
       buffer.cell(second.column, second.row).style.fg
 
 suite "Kosmo Matter highlighting":
+  when not compileOption("panics"):
+    test "a source provider bounds failure releases the next highlight request":
+      let highlighting = newMatterHighlighting(
+        @[moeMatter.MatterGrammarSource(
+          path: "nim.tmLanguage.json",
+          language: moeHighlight.SourceLanguage.langNim,
+          content: """{"scopeName":"source.nim","patterns":[]}""",
+        )],
+        sourceProvider = proc(bufferId, version: int): Option[string] =
+          if version == 1:
+            raise newException(IndexDefect, "bad source offset")
+          some("let value = 42"),
+      )
+      defer:
+        highlighting.close()
+      for version in 1 .. 2:
+        let requestId = highlighting.requestMatterHighlightFromProvider(
+          7, version, moeHighlight.SourceLanguage.langNim, "test.nim"
+        )
+        let completed = highlighting.collectMatterBatches(7, requestId)
+        require completed.len == 1
+        check completed[0].finished
+        if version == 1:
+          check completed[0].errorMessage == "bad source offset"
+        else:
+          check completed[0].errorMessage == ""
+
   test "installed VS Code file types select their root grammar asynchronously":
     let
       rootPath = "/kosmo/config/grammars/toy/syntaxes/toy.tmLanguage.json"
