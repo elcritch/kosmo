@@ -735,6 +735,36 @@ suite "Kosmo Matter highlighting":
       "blank-line.md", "# Heading\nPlain body\n\n", "Heading", "Plain body"
     )
 
+  when defined(merendaTests):
+    test "Moe keeps existing highlighting when a Matter batch exceeds its rows":
+      let
+        root = createTempDir("kosmo-matter-rows-", "")
+        path = root / "rows.md"
+        editor = newKosmoEditor()
+      defer:
+        editor.close()
+        removeFile(path)
+        removeDir(root)
+      writeFile(path, "# Heading\nPlain body\n\n")
+      require editor.openFile(path).loaded
+      var buffer = newRenderBuffer(48, 16)
+      require editor.renderUntilMatterHighlightingReady(buffer)
+      let heading = buffer.renderedLocation("Heading")
+      require heading.column >= 0
+      let headingColor = buffer.cell(heading.column, heading.row).style.fg
+
+      for batch in [
+        matterworkers.MatterHighlightResult(
+          firstRow: 0, endRow: 4, markdownCodeBlockStates: @[false, false, false, false]
+        ),
+        matterworkers.MatterHighlightResult(
+          firstRow: 0, endRow: 3, markdownCodeBlockStates: @[false, false, false, false]
+        ),
+      ]:
+        check not editor.applyMatterHighlightResultForTest(batch)
+      editor.render(buffer)
+      check buffer.cell(heading.column, heading.row).style.fg == headingColor
+
   test "Moe preserves fenced Markdown backgrounds after Matter":
     let
       source = "# Heading\n```sh\necho $HOME\n```\n## After shell\nPlain body\n"
