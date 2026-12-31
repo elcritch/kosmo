@@ -1297,6 +1297,19 @@ proc diffTextAttributes(style: nimkit.MarkdownStyle): nimkit.TextAttributes =
   result.foregroundColor = style.codeColor
   result.paragraphStyle.lineBreakMode = nimkit.tlbmClipping
 
+proc hunkStart(field: string, sign: char, limit: int, start: var int): bool =
+  if field.len < 2 or field[0] != sign:
+    return false
+  let parts = field[1 .. ^1].split(',', maxsplit = 1)
+  for part in parts:
+    if part.len == 0 or not part.allCharsInSet(Digits):
+      return false
+  try:
+    start = parseInt(parts[0])
+    result = start <= limit
+  except ValueError:
+    return false
+
 iterator patchRows(
     source: string
 ): tuple[key: tuple[kind: char, oldLine, newLine: int], start, length: int] =
@@ -1304,10 +1317,15 @@ iterator patchRows(
   var inHunk = false
   for line in source.splitLines(keepEol = true):
     if line.startsWith("@@ "):
-      let parts = strutils.splitWhitespace(line)
-      oldLine = parseInt(parts[1][1 .. ^1].split(',')[0])
-      newLine = parseInt(parts[2][1 .. ^1].split(',')[0])
-      inHunk = true
+      # A pipe can end anywhere in a header. Keep malformed rows as metadata
+      # and reserve room for every subsequent line-number increment.
+      let
+        parts = strutils.splitWhitespace(line, maxsplit = 4)
+        limit = high(int) - source.len
+      inHunk =
+        parts.len >= 4 and parts[3] == "@@" and
+        hunkStart(parts[1], '-', limit, oldLine) and
+        hunkStart(parts[2], '+', limit, newLine)
     let kind =
       if inHunk and line.len > 0 and line[0] in {' ', '+', '-'}:
         line[0]
@@ -2781,8 +2799,10 @@ proc highlightDiff(
           range: nimkit.initTextRange(0, sourceLength),
           attributes: diffTextAttributes(style),
         )
-  except CatchableError as error:
-    prepared.errorMessage = error.msg
+  except CatchableError, IndexDefect, RangeDefect, OverflowDefect:
+    # Complete the request even if a parser fails, so the section can retry.
+    let failure = getCurrentException()
+    prepared.errorMessage = if failure.msg.len > 0: failure.msg else: $failure.name
   if requestCurrent():
     emit worker.highlightingFinished(newSharedPtr(unsafeIsolate(move prepared)))
 

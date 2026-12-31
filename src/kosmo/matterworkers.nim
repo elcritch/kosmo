@@ -620,6 +620,12 @@ proc rejectMatterSource(
     )
     emit worker.matterHighlightFinished(newSharedPtr(unsafeIsolate(move batch)))
 
+proc highlightFailure(): string =
+  # A failed job is discarded. Always send a nonempty terminal error so the
+  # next queued buffer can run even after a parser bounds or arithmetic error.
+  let failure = getCurrentException()
+  if failure.msg.len > 0: failure.msg else: $failure.name
+
 proc continueMatterHighlight*(
   worker: AgentProxy[MatterHighlightWorker], bufferId: int, requestId: uint64
 ) {.signal.}
@@ -667,8 +673,8 @@ proc continueMatterHighlight(
       if (getMonoTime() - started).inMilliseconds >= MatterHighlightBatchMilliseconds:
         break
     batch.finished = job.lineStart > job.source.len
-  except CatchableError as error:
-    batch.errorMessage = error.msg
+  except CatchableError, IndexDefect, RangeDefect, OverflowDefect:
+    batch.errorMessage = highlightFailure()
     batch.finished = true
   if job.control.cancelled:
     return
@@ -715,14 +721,14 @@ proc requestMatterHighlight(
         job.state
     worker.jobs[bufferId] = move job
     worker.continueMatterHighlight(bufferId, requestId)
-  except CatchableError as error:
+  except CatchableError, IndexDefect, RangeDefect, OverflowDefect:
     var batch = MatterHighlightResult(
       requestId: requestId,
       bufferId: bufferId,
       contentVersion: contentVersion,
       workerThreadId: getThreadId(),
       finished: true,
-      errorMessage: error.msg,
+      errorMessage: highlightFailure(),
     )
     emit worker.matterHighlightFinished(newSharedPtr(unsafeIsolate(move batch)))
 
@@ -773,9 +779,8 @@ proc pumpMatterRequests(highlighting: MatterHighlighting) =
           else:
             errorMessage = "Matter source is no longer available"
             sourceFailed = true
-      except CatchableError as error:
-        errorMessage =
-          if error.msg.len > 0: error.msg else: "Matter source provider failed"
+      except CatchableError, IndexDefect, RangeDefect, OverflowDefect:
+        errorMessage = highlightFailure()
         sourceFailed = true
     if highlighting.closed or
         highlighting.requested.getOrDefault(bufferId) != request.requestId:

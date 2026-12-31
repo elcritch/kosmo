@@ -284,6 +284,23 @@ suite "Kosmo Git diff":
     check malformed.files.len == 0
     check malformed.errorMessage == "Standard input is not a unified Git diff."
 
+  test "interrupted or invalid hunk headers leave piped diffs readable":
+    let
+      source =
+        "diff --git a/test.nim b/test.nim\n@@ \n@@ - + @@\n" &
+        "@@ -1 +" & $high(int) & " @@\n+overflow\n" &
+        "@@ -1 +9999999999999999999999999 @@\n" &
+        "@@ -1 +1 @@ context\n-old\n+new\n@@ -0,0"
+      panel = newKosmoGitDiffPanel(parseGitDiff(source))
+    defer:
+      panel.close()
+    panel.frame = rect(0, 0, 700, 460)
+    panel.layoutSubtreeIfNeeded()
+    discard panel.textViewForFile(0)
+    require panel.waitForDiff()
+    check panel.highlightThreadId() != 0
+    check panel.textViewForFile(0).stringValue() == source
+
   test "piped diffs open by default except large files":
     let snapshot = parseGitDiff(
       "diff --git a/small.txt b/small.txt\n" & "@@ -0,0 +1 @@\n+small\n" &
