@@ -759,7 +759,12 @@ proc gitHubMarkdown*(snapshot: GitHubSnapshot, mergeActions = false): string =
       if item.kind == kind and item.matchesState(snapshot.state):
         let label = ("#" & $item.number & " " & item.title).markdownText()
         let url = item.url.markdownUrl()
-        result.add "### " & label & "\n\n"
+        result.add "### "
+        if kind == ghikPullRequest and url.len > 0:
+          result.add "[" & label & "](<" & url & ">)"
+        else:
+          result.add label
+        result.add "\n\n"
         var details = @["**" & item.state.displayState().markdownText() & "**"]
         if item.draft:
           details.add "Draft"
@@ -767,10 +772,8 @@ proc gitHubMarkdown*(snapshot: GitHubSnapshot, mergeActions = false): string =
           details.add "@" & item.author.markdownText()
         if item.updatedAt.len > 0:
           details.add "updated " & item.updatedAt.displayDate().markdownText()
-        if url.len > 0:
-          let linkLabel =
-            (if kind == ghikIssue: "Open issue #" else: "Open PR #") & $item.number &
-            " on GitHub"
+        if kind == ghikIssue and url.len > 0:
+          let linkLabel = "Open issue #" & $item.number & " on GitHub"
           details.add "[" & linkLabel & "](<" & url & ">)"
         result.add details.join(" · ") & "\n\n"
         if item.labels.len > 0:

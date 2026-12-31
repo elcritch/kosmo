@@ -2857,6 +2857,20 @@ proc applyMatterHighlightResult(
     # Keep any valid prefix or remapped previous projection. An initial
     # failure leaves Moe's fallback in place.
     return
+  let
+    lineCount = current.len
+    markdown = current.language == moeHighlight.SourceLanguage.langMarkdown
+  # Reject inconsistent batches before changing either the colors or fence states.
+  if completed.firstRow < 0 or completed.endRow < completed.firstRow or
+      completed.endRow > lineCount or (
+        markdown and
+        completed.markdownCodeBlockStates.len != completed.endRow - completed.firstRow
+      ):
+    logMoeFailure(
+      "apply syntax highlighting", current.fullPathString(),
+      "Matter returned an invalid row range or fence state count",
+    )
+    return
 
   if current.highlight.isNil:
     current.highlight = moeHighlight.Highlight(colorSegments: @[])
@@ -2869,15 +2883,15 @@ proc applyMatterHighlightResult(
     completed.firstRow, completed.endRow, move completed.segments
   )
   fallback.highlights[current.id] = current.highlight
-  if current.language == moeHighlight.SourceLanguage.langMarkdown:
+  if markdown:
     if not retainingProjection or current.id notin fallback.markdownStates:
       fallback.markdownStates[current.id] = moeHighlight.initIncrementalHighlight(
-        hbBuiltin, current.newBufferTokenizerState(), [], current.len
+        hbBuiltin, current.newBufferTokenizerState(), [], lineCount
       )
     let cache = fallback.markdownStates[current.id]
     # The renderer reads both sides of each fence. Keep the remapped suffix
     # until its new batch arrives, with default states for rows yet to be seen.
-    cache.lineStates.setLen(current.len)
+    cache.lineStates.setLen(lineCount)
     for index, inCodeBlock in completed.markdownCodeBlockStates:
       var state = moeHighlight.TokenizerState(backend: hbBuiltin)
       state.lang.markdown.inCodeBlock = inCodeBlock
@@ -2886,6 +2900,17 @@ proc applyMatterHighlightResult(
     fallback.markdownStates.del(current.id)
   current.highlightNeedsUpdate = false
   true
+
+when defined(merendaTests):
+  proc applyMatterHighlightResultForTest*(
+      editor: KosmoEditor, batch: sink MatterHighlightResult
+  ): bool =
+    let buffer = editor.editor.activeBuffer
+    let request = editor.matterRequests[buffer.id]
+    batch.bufferId = int(buffer.id)
+    batch.requestId = request.requestId
+    batch.contentVersion = request.contentVersion
+    editor.applyMatterHighlightResult(batch)
 
 proc applyPendingMatterHighlighting(editor: KosmoEditor): bool =
   if editor.isNil or editor.editor.isNil or editor.matterHighlighting.isNil:
@@ -3136,7 +3161,11 @@ proc scheduleMatterHighlighting(editor: KosmoEditor) =
         not buffer.highlightNeedsUpdate:
       continue
     block:
-      let text = buffer.getTextString()
+      var text = buffer.getTextString()
+      # Moe adds a file terminator when the last logical line is empty.
+      # Matter splits on every newline, so keep only the row separators.
+      if text.endsWith('\n'):
+        text.setLen(text.len - 1)
       editor.matterSyntaxFallback.refreshMatterFallbackSnapshot(buffer, text)
     let requestId = editor.matterHighlighting.requestMatterHighlightFromProvider(
       int(buffer.id), buffer.contentVersion, buffer.language, buffer.fullPathString
