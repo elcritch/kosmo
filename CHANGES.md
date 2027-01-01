@@ -1,6 +1,11 @@
 # Changes
 
-## Unreleased
+## 1.3.5
+
+- Update to Merenda 0.41.0, which reduces memory use when drawing rich text and
+  tables, including in Markdown previews.
+
+## 1.3.4
 
 - Fixed a freeze that could leave tab shortcuts, menu actions, and progress
   indicators unresponsive after a background update failed.
