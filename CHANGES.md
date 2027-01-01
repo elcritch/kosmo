@@ -2,8 +2,9 @@
 
 ## 1.3.5
 
-- Update to Merenda 0.41.0, which reduces memory use when drawing rich text and
-  tables, including in Markdown previews.
+- Update Merenda to release closed project windows and their view trees. The
+  update also reduces memory use when drawing rich text and tables, including
+  in Markdown previews.
 
 ## 1.3.4
 
