@@ -5,6 +5,7 @@
 - Update Merenda to release closed project windows and their view trees. The
   update also reduces memory use when drawing rich text and tables, including
   in Markdown previews.
+- Keep pull request disclosure controls visible while the GitHub view refreshes.
 
 ## 1.3.4
 

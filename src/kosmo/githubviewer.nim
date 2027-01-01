@@ -194,6 +194,7 @@ proc applySnapshot(panel: KosmoGitHubPanel, snapshot: GitHubSnapshot) =
     headingIdentifiers,
     preserveHeadingState = preserveHeadingState,
     initiallyCollapsedHeadings = collapsedItems,
+    preserveVisibleLayout = true,
   )
   panel.syncControls()
 

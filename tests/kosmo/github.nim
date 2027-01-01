@@ -1,4 +1,4 @@
-import std/[json, strutils, times, unicode, unittest]
+import std/[json, monotimes, os, strutils, times, unicode, unittest]
 import figdraw
 import merenda/nimkit
 import kosmo
@@ -163,6 +163,42 @@ suite "Kosmo GitHub Markdown viewer":
     panel.selectFilter(ghsAll, {ghikIssue, ghikPullRequest})
     require panel.waitForGitHub()
     check panel.headingStartingWith("Issues (").accessibilityValue() == "collapsed"
+
+  test "a refresh keeps the single pull request's details available":
+    var snapshot = sampleSnapshot()
+    snapshot.items.delete(0)
+    let panel = newKosmoGitHubPanel(snapshot)
+    defer:
+      panel.close()
+    panel.frame = rect(0, 0, 744, 960)
+    panel.layoutSubtreeIfNeeded()
+    require panel.waitForGitHub()
+    panel.layoutSubtreeIfNeeded()
+    let
+      section = panel.headingStartingWith("Pull Requests (")
+      item = panel.headingStartingWith("#8 ")
+    require not section.isNil
+    require not item.isNil
+    check not section.isHidden
+    check not item.isHidden
+    check item.frame().size.height > 0
+
+    panel.snapshot.items[0].title = "Refreshed rendering"
+    panel.selectFilter(ghsOpen, {ghikIssue, ghikPullRequest})
+    let deadline = getMonoTime() + initDuration(seconds = 5)
+    while "Refreshed rendering" notin panel.markdownView.textStorage().stringValue() and
+        getMonoTime() < deadline:
+      discard panel.markdownView.pollMarkdownParsing()
+      sleep(1)
+    require "Refreshed rendering" in panel.markdownView.textStorage().stringValue()
+    check not panel.markdownView.textView().layoutManager().isBackgroundLayoutPending()
+    panel.layoutSubtreeIfNeeded()
+    let refreshed = panel.headingStartingWith("#8 Refreshed rendering")
+    require not refreshed.isNil
+    check not refreshed.isHidden
+    require refreshed.accessibilityPerformAction(AccessibilityActionExpand)
+    require panel.waitForGitHub()
+    check "Another needle." in panel.markdownView.textStorage().stringValue()
 
   test "gh JSON preserves issue bodies and PR metadata":
     let snapshot = sampleSnapshot()
