@@ -2,6 +2,8 @@
 
 ## 1.3.5
 
+- Release chat history rows when closing a tab and keep chat navigation out of
+  the window's undo history.
 - Update Merenda to release closed project windows and their view trees. The
   update also reduces memory use when drawing rich text and tables, including
   in Markdown previews.

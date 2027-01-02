@@ -200,6 +200,39 @@ suite "Kosmo GitHub Markdown viewer":
     require panel.waitForGitHub()
     check "Another needle." in panel.markdownView.textStorage().stringValue()
 
+  test "new pull request disclosures line up with their titles after loading":
+    var snapshot = sampleSnapshot()
+    snapshot.items.setLen(0)
+    let
+      panel = newKosmoGitHubPanel(snapshot)
+      window = newWindow("GitHub", frame = rect(0, 0, 754, 960))
+    defer:
+      panel.close()
+      window.close()
+    window.setContentView(panel)
+    require panel.waitForGitHub()
+    panel.layoutSubtreeIfNeeded()
+    var pr = sampleSnapshot().items[1]
+    panel.snapshot.items.add pr
+    pr.number = 9
+    pr.title = "Another change"
+    panel.snapshot.items.add pr
+    panel.selectFilter(ghsOpen, {ghikIssue, ghikPullRequest})
+    require panel.waitForGitHub()
+    panel.layoutSubtreeIfNeeded()
+    let
+      textView = panel.markdownView.textView()
+      text = panel.markdownView.textStorage().stringValue()
+    for prefix in ["GitHub", "Issues (", "Pull Requests (", "#8 ", "#9 "]:
+      let button = panel.headingStartingWith(prefix)
+      require not button.isNil
+      check not button.isHidden
+      let offset = text.find(prefix)
+      require offset >= 0
+      let title = textView.characterRect(text[0 ..< offset].runeLen)
+      check button.frame().midpoint.y in title.minY .. title.maxY
+      check button.frame().maxX <= title.minX
+
   test "gh JSON preserves issue bodies and PR metadata":
     let snapshot = sampleSnapshot()
     check snapshot.items.len == 2
