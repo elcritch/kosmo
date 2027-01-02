@@ -208,7 +208,8 @@ type
     endedTurns: Table[AgentKey, string]
       ## Turns cut off by a forced restart. Their transcripts never record an
       ## end. Empty until the transcript names the turn.
-    turnIdle: bool ## The displayed Claude turn's transcript stopped changing.
+    turnIdle: bool ## The displayed turn's transcript stopped changing.
+    historyExpiry: times.Time ## Next time a transcript-only history spinner can expire.
     loading*: bool
     switchingChat: bool
     closed*: bool
@@ -358,11 +359,10 @@ func sessionStatus(panel: KosmoAgentPanel): AgentSessionStatus =
     result.activity = caWorking
 
 proc refreshTurnIdle(panel: KosmoAgentPanel): bool =
-  ## Stop showing an open Claude turn from another client once its transcript
+  ## Stop showing an open turn from another client once its transcript
   ## goes quiet. Returns whether that changed.
   let idle =
-    panel.session.provider == apClaude and panel.session.activeTurn.isSome and
-    panel.session.modified.claudeTurnIdle(getTime())
+    panel.session.activeTurn.isSome and panel.session.modified.transcriptTurnIdle(getTime())
   result = idle != panel.turnIdle
   panel.turnIdle = idle
 
@@ -961,19 +961,23 @@ proc syncActivity(panel: KosmoAgentPanel) =
     panel.composer.superview().needsLayout = true
   indicator.showWorking(working)
   var rows: seq[int]
+  panel.historyExpiry = times.Time()
   if not panel.closed:
     for row, entry in panel.chatList.entries:
       let activity = panel.statuses.getOrDefault(entry.key).activity
       let chat = panel.chatFor(entry.key)
-      let active = (
-        if entry.key == panel.session.key: working
-        elif not chat.isNil and (chat.running or chat.background):
-          activity != caWaiting
-        elif activity == caUnknown:
-          entry.working and entry.key notin panel.endedTurns and
-            not (entry.provider == apClaude and entry.modified.claudeTurnIdle(now))
-        else: activity == caWorking
-      )
+      var active = activity == caWorking
+      if entry.key == panel.session.key:
+        active = working
+      elif not chat.isNil and (chat.running or chat.background):
+        active = activity != caWaiting
+      elif activity == caUnknown:
+        active = entry.working and entry.key notin panel.endedTurns and
+          not entry.modified.transcriptTurnIdle(now)
+        if active and entry.modified != times.Time():
+          let expiry = entry.modified + TranscriptTurnIdleLimit
+          if panel.historyExpiry == times.Time() or expiry < panel.historyExpiry:
+            panel.historyExpiry = expiry
       if active:
         rows.add row
   panel.chatList.updateWorkingRows(move rows)
@@ -1823,7 +1827,8 @@ proc sessionsFinished(
     panel.switchingChat = false
     panel.syncControls()
     if panel.pending.prompts.len > 0 and not panel.pending.paused and
-        session.key == panel.session.key and session.turnAborted:
+        session.key == panel.session.key and
+        (session.turnAborted or (not panel.busy() and session.modified.transcriptTurnIdle(getTime()))):
       panel.pending.paused = true
       panel.syncPending()
     panel.sendNext()
@@ -1879,7 +1884,14 @@ proc pollTranscripts*(panel: KosmoAgentPanel): bool {.discardable.} =
   if not panel.client.remote.isNil:
     panel.pollRemote()
   if panel.refreshTurnIdle():
-    panel.syncControls()
+    # Silence is not a completion signal for a queued prompt.
+    if panel.turnIdle and not panel.busy() and panel.pending.prompts.len > 0:
+      panel.pending.paused = true
+      panel.syncPending()
+    else:
+      panel.syncControls()
+  elif panel.historyExpiry != times.Time() and getTime() > panel.historyExpiry:
+    panel.syncActivity()
   if not panel.client.isOpen():
     return
   if panel.busy():
@@ -3363,6 +3375,9 @@ proc restartAgent*(panel: KosmoAgentPanel): bool {.discardable.} =
   chat.background = false
   chat.backgroundWork = ""
   panel.statuses.del(chat.session.key)
+  # A kept client can already be idle while its last transcript turn is open.
+  if not interrupted and panel.session.activeTurn.isSome:
+    panel.endedTurns[chat.session.key] = panel.session.activeTurn.get()
   if interrupted:
     chat.session.prompts.interruptCommands(true, chat.promptCount)
     if chat.session.prompts.len > 0 and chat.session.prompts[^1].items.len == 0:

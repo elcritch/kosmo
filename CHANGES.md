@@ -4,6 +4,8 @@
 
 - Git Diff now uses the right-hand branch's own checkout for `^*`, including
   uncommitted changes in linked worktrees.
+- Clear stale Codex activity indicators when a client exits without writing
+  a final turn event.
 - Release chat history rows when closing a tab and keep chat navigation out of
   the window's undo history.
 - Update Merenda to release closed project windows and their view trees. The

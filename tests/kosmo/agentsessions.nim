@@ -1,5 +1,5 @@
 ## Synthetic rollouts keep the viewer independent of installed agents and user history.
-import std/[json, os, strutils, tempfiles, times, unittest]
+import std/[json, options, os, strutils, tempfiles, times, unittest]
 from std/unicode import runeLen
 import kosmo
 import pkg/kosmo/services/agentsessions/commands
@@ -805,6 +805,52 @@ suite "Agent sessions":
     panel.chatFilter.stringValue = "codex"
     panel.layoutSubtreeIfNeeded()
     check table.rowCount == 1
+
+  test "an abandoned Codex turn expires and resumes on new transcript activity":
+    let dir = createTempDir("codex-abandoned-", "")
+    defer:
+      removeDir(dir)
+    let
+      path = dir / "sessions" / "abandoned.jsonl"
+      stale = getTime() - TranscriptTurnIdleLimit - initDuration(seconds = 1)
+    createDir(path.parentDir())
+    writeFile(
+      path, header(dir) &
+        """{"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}""" &
+        "\n" & message("t", "Test"),
+    )
+    setLastModificationTime(path, stale)
+    var
+      index: CodexIndex
+      reader: CodexReader
+    require index.codexStamps(dir, dir).len == 1
+    check not index.listCodexSessions()[0].working
+    let quiet = reader.readCodexSession(path)
+    check quiet.modified == getLastModificationTime(path)
+    check quiet.activeTurn.isNone
+    let panel = newKosmoAgentPanel(dir, reads = false)
+    defer:
+      panel.close()
+    panel.applySessions(index.listCodexSessions(), quiet)
+    check not panel.isWorking()
+    check not panel.chatList.hasWorkingRows()
+    check panel.sendButton.title == "Send"
+
+    let file = open(path, fmAppend)
+    file.write item("t", %*{"type": "AgentMessage", "text": "Resuming"})
+    file.close()
+    discard index.codexStamps(dir, dir)
+    let resumed = reader.readCodexSession(path)
+    check resumed.activeTurn == some("t")
+    check index.listCodexSessions()[0].working
+    panel.applySessions(index.listCodexSessions(), resumed)
+    check panel.isWorking()
+    check panel.chatList.hasWorkingRows()
+    panel.session.modified = stale
+    panel.pollTranscripts()
+    check not panel.isWorking()
+    check not panel.chatList.hasWorkingRows()
+    check panel.sendButton.title == "Send"
 
   test "an external Codex turn drives the spinner without hooks":
     let dir = createTempDir("codex-activity-", "")

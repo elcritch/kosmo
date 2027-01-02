@@ -6,6 +6,8 @@ const
   AgentSessionListLimit* = 30
   AgentPromptPreviewLimit* = 4_000
   AgentHookTextLimit* = 2_000
+  TranscriptTurnIdleLimit* = initDuration(minutes = 10)
+    ## An interrupted client may never write a final turn event.
 
 type
   AgentProvider* = enum
@@ -88,7 +90,7 @@ type
     settings*: TurnSettings ## The model and effort of the latest recorded turn.
     turnAborted*: bool
     activeTurn*: Option[string] ## An open transcript turn, possibly without an ID.
-    modified*: Time ## When a Claude transcript last changed; zero if unknown.
+    modified*: Time ## When the transcript last changed; zero if unknown.
     turnDiffs*: Table[string, TurnDiff]
     prompts*: AgentHistory
     errorMessage*: string
@@ -247,6 +249,10 @@ iterator arrayItems*(node: JsonNode): JsonNode =
   if not node.isNil and node.kind == JArray:
     for item in node:
       yield item
+
+func transcriptTurnIdle*(modified, now: Time): bool =
+  ## Only a fallback for activity inferred from the transcript itself.
+  modified != Time() and now - modified > TranscriptTurnIdleLimit
 
 proc fileStamp*(path: string): AgentFileStamp =
   result.path = path
