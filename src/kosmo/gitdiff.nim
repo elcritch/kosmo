@@ -8,6 +8,7 @@ import merenda/nimkit
 import merenda/nimkit/[core as nimkitSelectors, viewgeometry]
 import merenda/foundation/[backgroundworkers, backrefs]
 import kosmo/services/git/processes
+from kosmo/services/git/worktrees import parseGitWorktreeList
 import merenda/services/backgroundprocesses
 import ./uicallbacks
 import ./[projecttabs, readerpresentation]
@@ -88,8 +89,8 @@ type
     kind*: GitDiffComparisonKind
     branch*: string ## Local branch used by the legacy gdckBranch comparison.
     fromRevision*: string ## Left revision for gdckRevisionRange.
-    toRevision*: string ## Right revision for gdckRevisionRange.
-    toWorkingTree*: bool ## Compare fromRevision with the working tree.
+    toRevision*: string ## Right revision or branch owning the selected worktree.
+    toWorkingTree*: bool ## An empty toRevision selects the project's working tree.
     pullRequestRepository*: string ## Fetch PR refs from this repository when set.
     pullRequestBaseBranch*: string
     pullRequestHeadBranch*: string
@@ -152,6 +153,7 @@ type
     rootPath*: string
     scopePath*: string ## Absolute file or folder path; empty for the whole repository.
     branch*: string
+    projectBranch: string ## HEAD still refers to the project when viewing a linked tree.
     comparison*: GitDiffComparison ## Comparison used to produce this snapshot.
     branches*: seq[string] ## Local branches available for comparison.
     hasHead*: bool
@@ -343,8 +345,9 @@ func gitDiffRevisionIdentifier(fromSide: bool, revision: string): string =
   ) & revision
 
 func checkedOutRevision(snapshot: GitDiffSnapshot): string =
-  if snapshot.branch in snapshot.branches:
-    "refs/heads/" & snapshot.branch
+  let branch = (if snapshot.projectBranch.len > 0: snapshot.projectBranch else: snapshot.branch)
+  if branch in snapshot.branches:
+    LocalBranchPrefix & branch
   else:
     "HEAD"
 
@@ -757,6 +760,33 @@ proc readGitDiff(
     let scopeResult = gitScopeRelativePath(result.rootPath, scopePath, control)
     if not scopeResult.valid:
       return
+    # Resolve HEAD, fork points and the scope in the original project. Only
+    # file reads, the index and patch loads belong to the right-hand checkout.
+    if comparison.kind == gdckRevisionRange and comparison.toWorkingTree and
+        comparison.toRevision.startsWith(LocalBranchPrefix) and
+        comparison.toRevision != LocalBranchPrefix & result.branch:
+      let
+        target = comparison.toRevision[LocalBranchPrefix.len .. ^1]
+        listing = runGit(result.rootPath, ["worktree", "list", "--porcelain", "-z"])
+      if listing.code != 0 or listing.limitExceeded:
+        result.errorMessage = "Could not list Git worktrees. " & listing.output.strip()
+        return
+      var checkout: string
+      for tree in parseGitWorktreeList(listing.output):
+        if tree.branch == target and not tree.prunable and not tree.bare and
+            dirExists(tree.path):
+          if checkout.len > 0:
+            result.errorMessage = target & " is checked out in multiple worktrees."
+            return
+          checkout = tree.path
+      if checkout.len == 0:
+        result.errorMessage = "No working tree is checked out for " & target & "."
+        return
+      result.projectBranch = result.branch
+      result.branch = target
+      result.rootPath = checkout
+      if scopePath.len > 0:
+        result.scopePath = checkout / scopeResult.path
     let
       scopeRelativePath = scopeResult.path
       scopePrefix = scopeRelativePath & "/"
@@ -1502,14 +1532,15 @@ proc newGitDiffHistoryMenuItem(
     if workingTree:
       if panel.comparison.selectedToRevision().workingTree:
         return
-      panel.selectRevision(side, "", workingTree = true)
+      let base = panel.comparison.selectedToRevision().revision.splitHistoryRevision().base
+      panel.selectRevision(side, (if base == "HEAD": "" else: base), workingTree = true)
     else:
       let current =
         if side == gdrsFrom:
           panel.comparison.selectedFromRevision()
         else:
           let selection = panel.comparison.selectedToRevision()
-          if selection.workingTree: "HEAD" else: selection.revision
+          if selection.revision.len == 0: "HEAD" else: selection.revision
       panel.selectRevision(side, current.splitHistoryRevision().base & suffix)
   result.validates = false
 
@@ -1549,7 +1580,7 @@ proc syncHistoryControl(
     button.enabled = true
     button.toolTip =
       "End at the latest commit (~0), an earlier commit (~1, ~2, ~3), " &
-      "or the working tree (^*)" & forkPoint
+      "or the selected branch's working tree (^*)" & forkPoint
   else:
     button.enabled = enabled
     button.toolTip =
@@ -1591,7 +1622,7 @@ proc syncComparisonControls(panel: KosmoGitDiffPanel) =
     toSelection = panel.comparison.selectedToRevision()
     fromBase = fromRevision.splitHistoryRevision().base
     toBase =
-      if toSelection.workingTree:
+      if toSelection.revision.len == 0:
         "HEAD"
       else:
         toSelection.revision.splitHistoryRevision().base
@@ -1616,7 +1647,9 @@ proc syncComparisonControls(panel: KosmoGitDiffPanel) =
   panel.needsLayout = true
   # Narrow selectors truncate long branch names, so the tooltip repeats them in full.
   let checkedOut =
-    if panel.snapshot.branch.len > 0:
+    if panel.snapshot.projectBranch.len > 0:
+      "\nChecked out: " & panel.snapshot.projectBranch
+    elif panel.snapshot.branch.len > 0:
       "\nChecked out: " & panel.snapshot.branch
     else:
       ""
@@ -3054,6 +3087,7 @@ proc repositoryFileDiffFinished(
 func sameGitDiffMetadata(left, right: GitDiffSnapshot): bool =
   if left.source != right.source or left.rootPath != right.rootPath or
       left.scopePath != right.scopePath or left.branch != right.branch or
+      left.projectBranch != right.projectBranch or
       left.comparison != right.comparison or left.hasHead != right.hasHead or
       left.errorMessage != right.errorMessage or left.revision != right.revision or
       left.fileLimitReached != right.fileLimitReached or
@@ -3167,7 +3201,7 @@ proc applyDiff(panel: KosmoGitDiffPanel, snapshot: GitDiffSnapshot) {.slot.} =
       previousFile = previousSnapshot.files[previousFileIndexes[file.path]]
       foundPreviousFile = true
     let preservePatch =
-      revisionChanged and foundPreviousFile and
+      revisionChanged and foundPreviousFile and previousSnapshot.rootPath == snapshot.rootPath and
       sameGitDiffFileMetadata(previousFile, file) and section[].patchState == gdpsLoaded and
       not section[].patchPending
     if revisionChanged and not preservePatch:
@@ -3243,7 +3277,7 @@ proc repositoryDiffFinished(
     panel: KosmoGitDiffPanel, snapshot: GitDiffSnapshot, generation: uint64
 ) {.slot.} =
   if not panel.closed and generation == panel.readGeneration:
-    if panel.diffCommand.len > 0:
+    if panel.diffCommand.len > 0 or snapshot.projectBranch.len > 0:
       panel.commandPollDeadline = getMonoTime() + GitDiffCommandPollInterval
     panel.applyDiff(snapshot)
 
@@ -3287,8 +3321,9 @@ proc pollRepositoryRefresh*(panel: KosmoGitDiffPanel): bool {.discardable.} =
   if not panel.autoRefreshSwitch.on:
     panel.refreshPending = false
     return
-  if panel.diffCommand.len > 0:
-    # Commands have no change notifications, so poll after each run finishes.
+  if panel.diffCommand.len > 0 or
+      (panel.repositoryBacked and panel.snapshot.projectBranch.len > 0):
+    # The project watcher cannot see commands or another worktree's files.
     if not panel.loading and getMonoTime() >= panel.commandPollDeadline:
       panel.refresh()
       result = true

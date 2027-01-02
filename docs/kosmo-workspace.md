@@ -186,8 +186,12 @@ branch if known, or else the first of `main`, `master`, and `devel` that exists.
 When the default branch itself is chosen, its fork point is with `HEAD`. Start
 at the fork point to see everything a branch adds, without later changes from the
 default branch.
-`^*` follows the checked-out branch. Selecting another branch while viewing
-the working tree switches the ending revision to that branch's tip.
+`^*` uses the working tree of the right-hand branch, including a linked
+worktree. Choose the same branch on both sides, then select `^*` on the right
+to review its staged, unstaged, and untracked changes. Kosmo leaves the project
+checkout alone and reports when the selected branch has no checkout.
+Selecting another ending branch returns to its tip. With **Auto-refresh** on,
+Kosmo checks a linked worktree every two seconds.
 
 The Git diff panel first prepares sections near the viewport. Once loaded, an
 expanded section keeps its text view, selection, highlighting, and layout as it
