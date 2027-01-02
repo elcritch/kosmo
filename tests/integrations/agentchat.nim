@@ -592,6 +592,41 @@ suite "Kosmo live chat":
             kill(Pid(pid), 0) == -1 and errno == ESRCH
         )
 
+  test "restarting an idle client dismisses only the orphaned Codex turn":
+    withLocalClients:
+      writeFile(project / "agent-finish", "")
+      panel.startNewChat(apCodex)
+      panel.composer.stringValue = "initial"
+      require panel.sendMessage()
+      require panel.waitForAgentSessions()
+      let path = project / "codex" / "sessions" / "test.jsonl"
+      require path.fileExists()
+      template startTurn(id: string) =
+        block:
+          let output = open(path, fmAppend)
+          output.writeLine $(
+            %*{"type": "event_msg", "payload": {"type": "task_started", "turn_id": id}}
+          )
+          output.close()
+          panel.refresh()
+          require panel.waitForAgentSessions()
+      startTurn("abandoned")
+      check not panel.sending
+      require panel.isWorking()
+      require panel.restartAgent()
+      require panel.waitForAgentSessions()
+      check not panel.isWorking()
+      check panel.sendButton.title == "Send"
+      startTurn("next")
+      require panel.isWorking()
+      panel.composer.stringValue = "wait for completion"
+      require panel.sendMessage(queue = true)
+      panel.session.modified = getTime() - TranscriptTurnIdleLimit - initDuration(seconds = 1)
+      panel.pollTranscripts()
+      check not panel.isWorking()
+      check not panel.resumeButton.isHidden
+      check not panel.sending
+
   test "a forced restart ends the client and the next message resumes the chat":
     proc option(panel: KosmoAgentPanel, title: string): MenuItem =
       for item in panel.optionsMenu().items():

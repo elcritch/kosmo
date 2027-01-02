@@ -1,7 +1,9 @@
 import std/[importutils, monotimes, options, os, tempfiles, times, unittest]
 
 from moepkg/buffer/core import TextBuffer
+from moepkg/command_registry/core import BuiltinCommandId, CommandContext
 from moepkg/types/editor_types import Editor
+from pkg/results import Result
 import sigils/threads
 import merenda/foundation/backrefs
 import kosmo/services/filesystem/workspacefiles
@@ -14,6 +16,41 @@ privateAccess(KosmoEditor)
 privateAccess(KosmoMarkdownView)
 
 suite "Kosmo view lifetimes":
+  test "closing a chat releases the populated history and its visible rows":
+    let window = newWindow("Chat lifetime", frame = rect(0, 0, 980, 600))
+    defer:
+      window.close()
+    var history, row, cell: BackRef[View]
+
+    proc openAndClose() =
+      let
+        panel = newKosmoAgentPanel("/work", reads = false)
+        table = TableView(panel.chatList)
+        entry = AgentSessionSummary(provider: apClaude, id: "one", path: "/work/one")
+      defer:
+        panel.close()
+      window.setContentView(panel)
+      let historyUndo = table.findUndoManager()
+      require not historyUndo.isNil
+      check not historyUndo.isUndoRegistrationEnabled()
+      panel.applySessions(
+        @[entry], AgentSession(provider: entry.provider, id: entry.id, path: entry.path)
+      )
+      require panel.waitForAgentSessions()
+      panel.layoutSubtreeIfNeeded()
+      let first = table.visibleCellView(0, table.columnAt(0))
+      require not first.isNil
+      history.target = table
+      row.target = first.superview()
+      cell.target = first
+      window.setContentView(newView())
+
+    openAndClose()
+    check not window.undoManagerFor().canUndo()
+    check history.isNil
+    check row.isNil
+    check cell.isNil
+
   test "an idle convenience session releases its windows with the application":
     var
       applicationRef: BackRef[Application]
@@ -188,6 +225,44 @@ suite "Kosmo view lifetimes":
     require not sentinel.isNil
     editor.close()
     check sentinel.isNil
+
+  test "closing an editor releases its command registry and keeps other editors working":
+    proc watchCommands(editor: KosmoEditor): BackRef[View] =
+      let witness = newView()
+      result.target = witness
+      # Use the empty slot so the built-in handlers that capture the registry
+      # are all still present when the editor closes.
+      editor.editor.commandRegistry.builtinCommands[BuiltinCommandId.bcNone].handler =
+        proc(ctx: CommandContext, args: seq[string]): Result[(), string] =
+          discard witness.isNil
+
+    let
+      first = newKosmoEditor("first")
+      second = newKosmoEditor("second")
+      closed = first.watchCommands()
+      active = second.watchCommands()
+    defer:
+      second.close()
+    require not closed.isNil
+    first.close()
+    check closed.isNil
+    check not active.isNil
+    let commands = second.editor.commandRegistry
+    check not commands.builtinCommands[BuiltinCommandId.bcMotionLeft].handler.isNil
+
+  test "closing an editor releases its language server integration":
+    proc watchIntegration(editor: KosmoEditor): BackRef[View] =
+      let witness = newView()
+      result.target = witness
+      editor.editor.lsp.onServerLost = proc(langId: string) {.gcsafe, raises: [].} =
+        discard witness.isNil
+
+    let
+      editor = newKosmoEditor("")
+      integration = editor.watchIntegration()
+    require not integration.isNil
+    editor.close()
+    check integration.isNil
 
   test "closing a mounted window releases its editor, tabs, preview, and file tree":
     let app = newApplication("Window view lifetime")

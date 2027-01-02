@@ -1,6 +1,26 @@
 # Changes
 
-## Unreleased
+## 1.3.5
+
+- Click GitHub headings to expand or collapse each section. Open the project
+  from the top of the view or follow the GitHub link inside each issue or PR.
+  Pull requests also link to their current head commit.
+- Reuse window icons, keep one copy of the editor's syntax grammar sources,
+  and release language server data and command handlers when a project closes.
+- Git Diff now uses the right-hand branch's own checkout for `^*`, including
+  uncommitted changes in linked worktrees.
+- Clear stale Codex activity indicators when a client exits without writing
+  a final turn event.
+- Release chat history rows when closing a tab and keep chat navigation out of
+  the window's undo history.
+- Update Merenda to release closed project windows and their view trees. The
+  update also reduces memory use when drawing rich text and tables, including
+  in Markdown previews.
+- Release old Metal drawables after window resizes on macOS while keeping
+  redraws synchronized with the window size.
+- Keep pull request disclosure controls visible while the GitHub view refreshes.
+
+## 1.3.4
 
 - Fixed a freeze that could leave tab shortcuts, menu actions, and progress
   indicators unresponsive after a background update failed.

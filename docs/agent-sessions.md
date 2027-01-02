@@ -250,6 +250,11 @@ private to another client, use that client. External Claude Code hooks
 report status only. **Queue** still works for either provider when a
 transcript or hook reports completion.
 
+If a client exits without recording the end of a turn, Kosmo stops showing
+**Working** after ten minutes without transcript changes. This applies when
+the transcript is the only sign of activity. New records can make the same
+turn active again. Kosmo leaves the transcript intact.
+
 ## Continuing in a terminal
 
 Choose **Continue in Terminal** from the chat menu in the toolbar to open

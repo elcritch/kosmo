@@ -3964,8 +3964,8 @@ proc newKosmoStatusBar(label: nimkit.Label, withSidebarButtons: bool): KosmoStat
     indexSpinner = nimkit.newProgressIndicator()
     indexProgressLabel = nimkit.newLabel("")
     indexEntryLabel = nimkit.newLabel("")
-    playIcon = nimkit.newSvgMtsdfResource(KosmoPlayIconSvg, "kosmo-nimdex-play")
-    stopIcon = nimkit.newSvgMtsdfResource(KosmoStopIconSvg, "kosmo-nimdex-stop")
+    playIcon = sharedIcon(KosmoPlayIconSvg, "kosmo-nimdex-play")
+    stopIcon = sharedIcon(KosmoStopIconSvg, "kosmo-nimdex-stop")
     nimdexButton = newKosmoStatusIconButton(playIcon, "Start Nimdex")
     nimdexSection = nimkit.newBox()
   nimdexSection.identifier = KosmoNimdexSectionStyleId
@@ -4017,10 +4017,10 @@ proc newKosmoStatusBar(label: nimkit.Label, withSidebarButtons: bool): KosmoStat
   nimdexSection.addSubview(nimdexButton)
   if withSidebarButtons:
     result.fileButton = newKosmoStatusIconButton(
-      nimkit.newSvgMtsdfResource(KosmoFilesIconSvg, "kosmo-status-files"), "Files"
+      sharedIcon(KosmoFilesIconSvg, "kosmo-files"), "Files"
     )
     result.findButton = newKosmoStatusIconButton(
-      nimkit.newSvgMtsdfResource(KosmoFindIconSvg, "kosmo-status-find"), "Find"
+      sharedIcon(KosmoFindIconSvg, "kosmo-find"), "Find"
     )
     result.addSubview(result.fileButton)
     result.addSubview(result.findButton)

@@ -70,19 +70,25 @@ func title*(kind: GitHubItemKind): string =
   of ghikIssue: "Issues"
   of ghikPullRequest: "Pull Requests"
 
-proc pullRequestRepository*(item: GitHubItem): string =
-  ## Repository URL hosting the PR, including fork PR refs exposed by GitHub.
-  if item.kind != ghikPullRequest or item.number <= 0:
+proc projectUrl(item: GitHubItem): string =
+  ## Use the host and repository from the browser URL, including GitHub Enterprise.
+  if item.number <= 0:
     return
-  let url = parseUri(item.url)
-  let suffix = "/pull/" & $item.number
+  var url = parseUri(item.url)
+  let suffix = (if item.kind == ghikIssue: "/issues/" else: "/pull/") & $item.number
   if url.scheme in ["http", "https"] and url.hostname.len > 0 and
       url.path.endsWith(suffix):
-    var repository = url
-    repository.path = url.path[0 ..< url.path.len - suffix.len] & ".git"
-    repository.query = ""
-    repository.anchor = ""
-    result = $repository
+    url.path.setLen(url.path.len - suffix.len)
+    url.query = ""
+    url.anchor = ""
+    result = $url
+
+proc pullRequestRepository*(item: GitHubItem): string =
+  ## Repository URL hosting the PR, including fork PR refs exposed by GitHub.
+  if item.kind == ghikPullRequest:
+    let url = item.projectUrl()
+    if url.len > 0:
+      result = url & ".git"
 
 func title*(state: GitHubJobState): string =
   case state
@@ -186,6 +192,7 @@ proc parseGitHubItems*(source: string, kind: GitHubItemKind): seq[GitHubItem] =
       if not draft.isNil and draft.kind == JBool:
         item.draft = draft.getBool()
       item.headBranch = record.stringField("headRefName")
+      item.headSha = record.stringField("headRefOid")
       item.baseBranch = record.stringField("baseRefName")
       item.reviewDecision = record.stringField("reviewDecision")
       let jobs = record.getOrDefault("statusCheckRollup")
@@ -738,7 +745,13 @@ proc gitHubHeadingIdentifiers*(snapshot: GitHubSnapshot): seq[string] =
 proc gitHubMarkdown*(snapshot: GitHubSnapshot, mergeActions = false): string =
   ## Render metadata as text and each item's body as an isolated Markdown quote.
   result = "# GitHub · " & snapshot.rootPath.lastPathPart().markdownText() & "\n\n"
-  result.add snapshot.rootPath.markdownText() & "\n\n"
+  result.add snapshot.rootPath.markdownText()
+  for item in snapshot.items:
+    let project = item.projectUrl().markdownUrl()
+    if project.len > 0:
+      result.add " · [Open project on GitHub](<" & project & ">)"
+      break
+  result.add "\n\n"
   for kind in snapshot.kinds:
     var count = 0
     for item in snapshot.items:
@@ -759,12 +772,7 @@ proc gitHubMarkdown*(snapshot: GitHubSnapshot, mergeActions = false): string =
       if item.kind == kind and item.matchesState(snapshot.state):
         let label = ("#" & $item.number & " " & item.title).markdownText()
         let url = item.url.markdownUrl()
-        result.add "### "
-        if kind == ghikPullRequest and url.len > 0:
-          result.add "[" & label & "](<" & url & ">)"
-        else:
-          result.add label
-        result.add "\n\n"
+        result.add "### " & label & "\n\n"
         var details = @["**" & item.state.displayState().markdownText() & "**"]
         if item.draft:
           details.add "Draft"
@@ -772,8 +780,10 @@ proc gitHubMarkdown*(snapshot: GitHubSnapshot, mergeActions = false): string =
           details.add "@" & item.author.markdownText()
         if item.updatedAt.len > 0:
           details.add "updated " & item.updatedAt.displayDate().markdownText()
-        if kind == ghikIssue and url.len > 0:
-          let linkLabel = "Open issue #" & $item.number & " on GitHub"
+        if url.len > 0:
+          let linkLabel =
+            (if kind == ghikIssue: "Open issue #" else: "Open PR #") & $item.number &
+            " on GitHub"
           details.add "[" & linkLabel & "](<" & url & ">)"
         result.add details.join(" · ") & "\n\n"
         if item.labels.len > 0:
@@ -781,13 +791,24 @@ proc gitHubMarkdown*(snapshot: GitHubSnapshot, mergeActions = false): string =
           for name in item.labels:
             labels.add name.markdownCode()
           result.add "Labels: " & labels.join(" ") & "\n\n"
-        if item.headBranch.len > 0:
-          result.add item.headBranch.markdownCode() & " → " &
-            item.baseBranch.markdownCode()
-          if item.kind == ghikPullRequest and item.number > 0 and item.baseBranch.len > 0:
-            result.add " · [Open diff in Kosmo](" & GitHubDiffLinkPrefix & $item.number &
-              ")"
-          result.add "\n\n"
+        if item.kind == ghikPullRequest:
+          var revision: seq[string]
+          if item.headBranch.len > 0:
+            revision.add item.headBranch.markdownCode() & " → " &
+              item.baseBranch.markdownCode()
+          if item.headSha.validHeadSha():
+            let
+              project = item.projectUrl().markdownUrl()
+              short = item.headSha[0 ..< 8]
+            if project.len > 0:
+              revision.add "Commit [" & short & "](<" & project & "/commit/" &
+                item.headSha & ">)"
+            else:
+              revision.add "Commit " & short.markdownCode()
+          if item.number > 0 and item.headBranch.len > 0 and item.baseBranch.len > 0:
+            revision.add "[Open diff in Kosmo](" & GitHubDiffLinkPrefix & $item.number & ")"
+          if revision.len > 0:
+            result.add revision.join(" · ") & "\n\n"
         if item.reviewDecision.len > 0:
           result.add "Review: " & item.reviewDecision.markdownText() & "\n\n"
         elif item.reviewActivity.len > 0:

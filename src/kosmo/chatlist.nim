@@ -1,6 +1,7 @@
 ## Keyboard-navigable history alongside the conversation on wide panes.
-import std/[strutils, times]
+import std/[options, strutils, times]
 import sigils/core
+from merenda/nimkit/app import UndoManager, newUndoManager, disableUndoRegistration
 import merenda/nimkit/core as nimkitCore
 import
   merenda/nimkit/[accessibility, containers, controls, tables, text, view, viewgeometry]
@@ -16,6 +17,7 @@ type
       ## Builds the actions offered when the person right-clicks a chat.
     workingRows: seq[int]
     phase: float32
+    selectionUndo: UndoManager
 
   ChatRow = ref object of View
     title, detail: Label
@@ -155,6 +157,19 @@ proc configure(cell: ChatRow, list: ChatList, row: int) =
   cell.configureLabels(list.entries[row])
   cell.showWorking(row in list.workingRows, list.phase)
 
+when UndoManager is ref:
+  protocol ChatListUndo of UndoManagerProvider:
+    method undoManager(list: ChatList): Option[UndoManager] =
+      some(list.selectionUndo)
+else:
+  # NimKit stores UndoManager as a ref, so its Option uses a nil pointer for
+  # none. Binny exposes UndoManager as a distinct RootRef, which adds a tag
+  # to Option[UndoManager]. Match the library's layout at the selector boundary.
+  let chatListUndo = Selector[tuple[], Option[RootRef]](name: undoManager().name)
+
+  proc chatListUndoReply(list: ChatList, args: tuple[]): Option[RootRef] =
+    some(RootRef(list.selectionUndo))
+
 protocol ChatListSource of TableViewDataSource:
   method numberOfRows(list: ChatList, tableView: TableView): int =
     list.entries.len
@@ -285,8 +300,15 @@ protocol ChatListEvents of ResponderEventProtocol:
     list.menu.isNil or not list.menu().popUpContextMenu(list, event).isNil
 
 proc newChatList*(): ChatList =
-  result = ChatList()
+  # Navigating history must not add selection callbacks that keep the entire
+  # table alive in the window's undo stack after the chat tab closes.
+  result = ChatList(selectionUndo: newUndoManager())
+  result.selectionUndo.disableUndoRegistration()
   result.initTableViewFields()
+  when UndoManager is ref:
+    discard result.withProtocol(ChatListUndo)
+  else:
+    discard DynamicAgent(result).pushMethod(chatListUndo, chatListUndoReply.toDynamicMethod())
   discard result.withProtocol(ChatListSource)
   discard result.withProtocol(ChatListCells)
   discard DynamicAgent(result).pushMethods(ChatListEvents.init())

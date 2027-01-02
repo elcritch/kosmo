@@ -509,10 +509,21 @@ suite "GitHub CLI document integration":
       true
     let renamedTitle = refreshedText.find("#9 Renamed first")
     require renamedTitle >= 0
-    require panel.markdownView.textView().openLinkAtIndex(
+    check not panel.markdownView.textView().openLinkAtIndex(
       refreshedText[0 ..< renamedTitle].runeLen
     )
-    check openedUrl == "https://github.com/o/r/pull/9"
+    let detailsLink = refreshedText.find("Open PR #10 on GitHub")
+    require detailsLink >= 0
+    require panel.markdownView.textView().openLinkAtIndex(
+      refreshedText[0 ..< detailsLink].runeLen
+    )
+    check openedUrl == "https://github.com/o/r/pull/10"
+    let commit = refreshedText.find("aaaaaaaa")
+    require commit >= 0
+    require panel.markdownView.textView().openLinkAtIndex(
+      refreshedText[0 ..< commit].runeLen
+    )
+    check openedUrl == "https://github.com/o/r/commit/" & repeat('a', 40)
     panel.selectFilter(ghsOpen, {ghikIssue})
     require panel.waitForGitHub()
     panel.selectFilter(ghsOpen, {ghikIssue, ghikPullRequest})

@@ -26,10 +26,14 @@ Kosmo still uses Merenda for its desktop interface on macOS, Linux, FreeBSD,
 and Windows. [Moe](https://github.com/fox0430/moe) provides the Vim-style
 editing engine.
 
-Kosmo is largely agentic written but not *vibe coded*. I continually review the code,
-the architecture, and built on many years now trying to build better GUI library with Nim to
-enable making better apps. Agents allowed me to achieve this by building what I wanted to see
-in the core of Merenda/NimKit and Kosmo.
+Kosmo is largely agentic written but *not vibe coded*. I continually review the
+code, the architecture, and built on many years now trying to build better GUI
+library with Nim to enable making better apps. Given the rate of AI model
+development, who knows, perhaps that'll actually be more harmful than good but
+hey. ;)
+
+Agents allowed me to achieve this by building what I wanted to see
+in the core of Merenda/NimKit and Kosmo. Though human collaborators have been very helpful with testing and feedback!
 
 PR's and issues welcome!
 

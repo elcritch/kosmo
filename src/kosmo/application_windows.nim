@@ -2734,13 +2734,13 @@ proc newKosmoApplication*(
         nimkit.initCompactTabItem(
           KosmoFilesTabIdentifier,
           "Files",
-          nimkit.newSvgMtsdfResource(KosmoFilesIconSvg, "kosmo-files"),
+          sharedIcon(KosmoFilesIconSvg, "kosmo-files"),
           fileBrowserPanel,
         ),
         nimkit.initCompactTabItem(
           KosmoFindTabIdentifier,
           "Find",
-          nimkit.newSvgMtsdfResource(KosmoFindIconSvg, "kosmo-find"),
+          sharedIcon(KosmoFindIconSvg, "kosmo-find"),
           searchPanel,
         ),
       ]

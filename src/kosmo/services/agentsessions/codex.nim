@@ -287,11 +287,12 @@ proc listCodexSessions*(
   )
   if result.len > limit:
     result.setLen(limit)
+  let now = getTime()
   for summary in result.mitems:
     index.files.withValue(summary.path, rollout):
       rollout[].updateSummary()
       summary.title = rollout.title
-      summary.working = rollout.activeTurn.isSome
+      summary.working = rollout.activeTurn.isSome and not summary.modified.transcriptTurnIdle(now)
 
 proc changeEdit(
     change: JsonNode, path, root, id, timestamp, status: string
@@ -487,5 +488,9 @@ proc readCodexSession*(reader: var CodexReader, path: string): AgentSession =
         discard
     reader.stamp = stamp
     result = reader.session
+    result.modified = stamp.modified
+    # Keep the cached turn ID for an append that resumes the same turn.
+    if result.modified.transcriptTurnIdle(getTime()):
+      result.activeTurn = none(string)
   except CatchableError as error:
     result = AgentSession(provider: apCodex, path: path, errorMessage: error.msg)

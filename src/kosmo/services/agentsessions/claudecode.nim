@@ -130,17 +130,13 @@ func userPrompt(record: JsonNode): string =
   parts.join("\n\n")
 
 const
-  ClaudeTurnIdleLimit* = initDuration(minutes = 10)
-    ## An open turn whose transcript has not changed for this long was most
-    ## likely abandoned, for example when its client quit. Claude Code's Bash
-    ## tool waits at most 10 minutes, and a turn otherwise writes records as
-    ## it goes.
+  ClaudeTurnIdleLimit* = TranscriptTurnIdleLimit
   TurnRecordWindow = 8
 
 func claudeTurnIdle*(modified, now: Time): bool =
   ## Whether a transcript last written at `modified` has outlived an open
   ## turn. A zero time means the modification time is unknown.
-  modified != Time() and now - modified > ClaudeTurnIdleLimit
+  modified.transcriptTurnIdle(now)
 
 func turnOpening(record: JsonNode): Option[bool] =
   ## Whether a record leaves a turn running, or none when it doesn't affect

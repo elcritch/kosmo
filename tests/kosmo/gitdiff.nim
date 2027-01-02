@@ -1450,6 +1450,13 @@ suite "Kosmo Git diff":
     require not workingItem.isNil
     check workingItem.perform(window)
     require panel.waitForDiff()
+    check panel.toRevisionButton.title == "other"
+    check "No working tree is checked out for other" in panel.snapshot.errorMessage
+    check panel.snapshot.files.len == 0
+    require panel.toRevisionButton.menu()["kosmo.gitDiff.to.HEAD"].perform(window)
+    require panel.waitForDiff()
+    require panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^*"].perform(window)
+    require panel.waitForDiff()
     let headItem = panel.fromRevisionButton.menu()["kosmo.gitDiff.from.HEAD"]
     require not headItem.isNil
     check headItem.perform(window)
@@ -1741,6 +1748,64 @@ suite "Kosmo Git diff":
     git(root, "checkout", "-q", "topic")
     let unrelated = readGitDiff(root, comparison = comparison)
     check "Could not find a common ancestor of HEAD and main" in unrelated.errorMessage
+
+  test "working tree selection follows the ending branch into its linked checkout":
+    let
+      root = createTempDir("kosmo-git-diff-other-tree-", "")
+      repository = root / "repo"
+      checkout = root / "other tree"
+      topic = "refs/heads/fix/topic"
+    defer:
+      removeDir(root)
+    createDir(repository)
+    initRepository(repository)
+    git(repository, "branch", "-M", "main")
+    writeFile(repository / "file.txt", "base\n")
+    git(repository, "add", ".")
+    git(repository, "commit", "-qm", "base")
+    git(repository, "worktree", "add", "-qb", "fix/topic", checkout)
+    writeFile(checkout / "file.txt", "committed\n")
+    git(checkout, "commit", "-qam", "topic")
+    writeFile(repository / "file.txt", "wrong tree\n")
+    writeFile(checkout / "file.txt", "unstaged\n")
+    writeFile(checkout / "staged.txt", "staged\n")
+    git(checkout, "add", "staged.txt")
+    writeFile(checkout / "untracked.txt", "untracked\n")
+    let panel = newKosmoGitDiffPanel(repository)
+    defer:
+      panel.close()
+    require panel.waitForDiff()
+    require panel.fromRevisionButton.menu()["kosmo.gitDiff.from." & topic].perform(panel)
+    require panel.waitForDiff()
+    require panel.toRevisionButton.menu()["kosmo.gitDiff.to." & topic].perform(panel)
+    require panel.waitForDiff()
+    check panel.snapshot.files.len == 0
+    require panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.^*"].perform(panel)
+    require panel.waitForDiff()
+    check panel.snapshot.errorMessage == ""
+    check panel.toRevisionButton.title == "fix/topic"
+    check panel.toHistoryButton.title == "^*"
+    check panel.snapshot.branch == "fix/topic"
+    check sameFile(panel.snapshot.rootPath, checkout)
+    require panel.snapshot.files.len == 3
+    check panel.snapshot.files[0].path == "file.txt"
+    check panel.snapshot.files[1].path == "staged.txt"
+    check panel.snapshot.files[2].path == "untracked.txt"
+    check panel.snapshot.files[2].status == gdfsUntracked
+    require panel.requestFilePatch(0)
+    require panel.waitForDiff()
+    check "-committed" in panel.snapshot.files[0].patch
+    check "+unstaged" in panel.snapshot.files[0].patch
+    check sameFile(panel.snapshot.workingFilePath("file.txt"), checkout / "file.txt")
+    let scoped = readGitDiff(
+      repository, repository / "file.txt", comparison = panel.snapshot.comparison
+    )
+    require scoped.files.len == 1
+    check sameFile(scoped.scopePath, checkout / "file.txt")
+    require panel.toHistoryButton.menu()["kosmo.gitDiff.to.history.~1"].perform(panel)
+    require panel.waitForDiff()
+    check panel.snapshot.comparison.toRevision == topic & "~1"
+    check sameFile(panel.snapshot.rootPath, repository)
 
   test "branch tip and parent comparisons work in a linked worktree":
     let

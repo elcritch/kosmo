@@ -1,6 +1,7 @@
 ## The collapsible context area above Kosmo's Files and Find tabs.
 
 import merenda/foundation/backrefs
+from ./viewerbuttons import sharedIcon
 
 import
   merenda/nimkit/[
@@ -159,11 +160,11 @@ proc newKosmoContextPanel*(): KosmoContextPanel =
 
   let header = KosmoContextHeaderButton()
   header.panel.target = result
-  header.closedTriangle = newSvgMtsdfResource(
+  header.closedTriangle = sharedIcon(
     """<svg width="9" height="9" viewBox="0 0 9 9"><path d="M2 0 L8 4.5 L2 9 Z"/></svg>""",
     "kosmo-context-closed",
   )
-  header.openTriangle = newSvgMtsdfResource(
+  header.openTriangle = sharedIcon(
     """<svg width="9" height="9" viewBox="0 0 9 9"><path d="M0 2 L9 2 L4.5 8 Z"/></svg>""",
     "kosmo-context-open",
   )
