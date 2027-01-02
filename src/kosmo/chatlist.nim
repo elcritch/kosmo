@@ -157,9 +157,18 @@ proc configure(cell: ChatRow, list: ChatList, row: int) =
   cell.configureLabels(list.entries[row])
   cell.showWorking(row in list.workingRows, list.phase)
 
-protocol ChatListUndo of UndoManagerProvider:
-  method undoManager(list: ChatList): Option[UndoManager] =
-    some(list.selectionUndo)
+when UndoManager is ref:
+  protocol ChatListUndo of UndoManagerProvider:
+    method undoManager(list: ChatList): Option[UndoManager] =
+      some(list.selectionUndo)
+else:
+  # NimKit stores UndoManager as a ref, so its Option uses a nil pointer for
+  # none. Binny exposes UndoManager as a distinct RootRef, which adds a tag
+  # to Option[UndoManager]. Match the library's layout at the selector boundary.
+  let chatListUndo = Selector[tuple[], Option[RootRef]](name: undoManager().name)
+
+  proc chatListUndoReply(list: ChatList, args: tuple[]): Option[RootRef] =
+    some(RootRef(list.selectionUndo))
 
 protocol ChatListSource of TableViewDataSource:
   method numberOfRows(list: ChatList, tableView: TableView): int =
@@ -296,7 +305,10 @@ proc newChatList*(): ChatList =
   result = ChatList(selectionUndo: newUndoManager())
   result.selectionUndo.disableUndoRegistration()
   result.initTableViewFields()
-  discard result.withProtocol(ChatListUndo)
+  when UndoManager is ref:
+    discard result.withProtocol(ChatListUndo)
+  else:
+    discard DynamicAgent(result).pushMethod(chatListUndo, chatListUndoReply.toDynamicMethod())
   discard result.withProtocol(ChatListSource)
   discard result.withProtocol(ChatListCells)
   discard DynamicAgent(result).pushMethods(ChatListEvents.init())

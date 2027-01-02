@@ -30,6 +30,9 @@ suite "Kosmo view lifetimes":
       defer:
         panel.close()
       window.setContentView(panel)
+      let historyUndo = table.findUndoManager()
+      require not historyUndo.isNil
+      check not historyUndo.isUndoRegistrationEnabled()
       panel.applySessions(
         @[entry], AgentSession(provider: entry.provider, id: entry.id, path: entry.path)
       )
