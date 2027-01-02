@@ -2,6 +2,7 @@
 
 ## 1.3.5
 
+- Reuse window icons and release language server data when closing a project.
 - Git Diff now uses the right-hand branch's own checkout for `^*`, including
   uncommitted changes in linked worktrees.
 - Clear stale Codex activity indicators when a client exits without writing

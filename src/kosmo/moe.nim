@@ -1051,6 +1051,9 @@ proc close*(editor: KosmoEditor) =
     editor.editor.hostResultFilter = nil
     editor.stopFrontendWork()
     editor.clearFrontendHooks()
+    # The stopped service owns callbacks that capture its LSP integration.
+    # Drop the other side of that cycle before releasing the engine under ARC.
+    editor.editor.lsp.service = nil
     # Moe's search callbacks share the closure that captures the engine.
     editor.editor.commandLineParser.optionsIgnoreCase = nil
     editor.editor.commandLineParser.lastSearch = nil

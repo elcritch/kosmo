@@ -221,6 +221,20 @@ suite "Kosmo view lifetimes":
     editor.close()
     check sentinel.isNil
 
+  test "closing an editor releases its language server integration":
+    proc watchIntegration(editor: KosmoEditor): BackRef[View] =
+      let witness = newView()
+      result.target = witness
+      editor.editor.lsp.onServerLost = proc(langId: string) {.gcsafe, raises: [].} =
+        discard witness.isNil
+
+    let
+      editor = newKosmoEditor("")
+      integration = editor.watchIntegration()
+    require not integration.isNil
+    editor.close()
+    check integration.isNil
+
   test "closing a mounted window releases its editor, tabs, preview, and file tree":
     let app = newApplication("Window view lifetime")
     let manager = newKosmoWindowManager(app)
