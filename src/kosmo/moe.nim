@@ -1054,6 +1054,9 @@ proc close*(editor: KosmoEditor) =
     # The stopped service owns callbacks that capture its LSP integration.
     # Drop the other side of that cycle before releasing the engine under ARC.
     editor.editor.lsp.service = nil
+    # Several built-in handlers capture the registry that owns them. Clear
+    # both the name table and the built-in array while the engine owns it.
+    reset(editor.editor.commandRegistry[])
     # Moe's search callbacks share the closure that captures the engine.
     editor.editor.commandLineParser.optionsIgnoreCase = nil
     editor.editor.commandLineParser.lastSearch = nil
@@ -2957,7 +2960,7 @@ proc matterHighlightingController*(editor: KosmoEditor): MatterHighlighting =
   if not editor.isNil and not editor.editor.isNil and editor.matterHighlighting.isNil:
     let fallbackState = editor.matterSyntaxFallback
     editor.matterHighlighting = newMatterHighlighting(
-      editor.matterSources,
+      move editor.matterSources,
       editor.matterFileTypes,
       sourceProvider = proc(bufferId, contentVersion: int): Option[string] =
         let id = BufferId(bufferId)

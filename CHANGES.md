@@ -5,7 +5,8 @@
 - Click GitHub headings to expand or collapse each section. Open the project
   from the top of the view or follow the GitHub link inside each issue or PR.
   Pull requests also link to their current head commit.
-- Reuse window icons and release language server data when closing a project.
+- Reuse window icons, keep one copy of the editor's syntax grammar sources,
+  and release language server data and command handlers when a project closes.
 - Git Diff now uses the right-hand branch's own checkout for `^*`, including
   uncommitted changes in linked worktrees.
 - Clear stale Codex activity indicators when a client exits without writing

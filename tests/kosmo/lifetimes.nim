@@ -1,7 +1,9 @@
 import std/[importutils, monotimes, options, os, tempfiles, times, unittest]
 
 from moepkg/buffer/core import TextBuffer
+from moepkg/command_registry/core import BuiltinCommandId, CommandContext
 from moepkg/types/editor_types import Editor
+from pkg/results import Result
 import sigils/threads
 import merenda/foundation/backrefs
 import kosmo/services/filesystem/workspacefiles
@@ -220,6 +222,30 @@ suite "Kosmo view lifetimes":
     require not sentinel.isNil
     editor.close()
     check sentinel.isNil
+
+  test "closing an editor releases its command registry and keeps other editors working":
+    proc watchCommands(editor: KosmoEditor): BackRef[View] =
+      let witness = newView()
+      result.target = witness
+      # Use the empty slot so the built-in handlers that capture the registry
+      # are all still present when the editor closes.
+      editor.editor.commandRegistry.builtinCommands[BuiltinCommandId.bcNone].handler =
+        proc(ctx: CommandContext, args: seq[string]): Result[(), string] =
+          discard witness.isNil
+
+    let
+      first = newKosmoEditor("first")
+      second = newKosmoEditor("second")
+      closed = first.watchCommands()
+      active = second.watchCommands()
+    defer:
+      second.close()
+    require not closed.isNil
+    first.close()
+    check closed.isNil
+    check not active.isNil
+    let commands = second.editor.commandRegistry
+    check not commands.builtinCommands[BuiltinCommandId.bcMotionLeft].handler.isNil
 
   test "closing an editor releases its language server integration":
     proc watchIntegration(editor: KosmoEditor): BackRef[View] =
