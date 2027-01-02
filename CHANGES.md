@@ -2,6 +2,9 @@
 
 ## 1.3.5
 
+- Click GitHub headings to expand or collapse each section. Open the project
+  from the top of the view or follow the GitHub link inside each issue or PR.
+  Pull requests also link to their current head commit.
 - Reuse window icons and release language server data when closing a project.
 - Git Diff now uses the right-hand branch's own checkout for `^*`, including
   uncommitted changes in linked worktrees.

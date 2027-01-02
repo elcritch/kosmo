@@ -47,6 +47,19 @@ suite "Kosmo GitHub Markdown viewer":
     check prs[0].headSha == "abc123"
     check prs[0].jobsPending
 
+  test "the current PR commit links to the full head SHA on the project host":
+    var records = parseJson(prJson)
+    let sha = "0123456789abcdef0123456789abcdef01234567"
+    records[0]["headRefOid"] = %sha
+    records[0]["url"] = %"https://git.example.com/team/repo/pull/8"
+    var snapshot = GitHubSnapshot(rootPath: "/work/repo")
+    snapshot.items = parseGitHubItems($records, ghikPullRequest)
+    check snapshot.items[0].headSha == sha
+    check ("Commit [01234567](<https://git.example.com/team/repo/commit/" & sha &
+      ">)") in snapshot.gitHubMarkdown()
+    snapshot.items[0].headSha = "invalid"
+    check "/commit/" notin snapshot.gitHubMarkdown()
+
   test "PR diff links dispatch snapshot metadata separately from browser links":
     let panel = newKosmoGitHubPanel(sampleSnapshot())
     defer:
@@ -231,7 +244,8 @@ suite "Kosmo GitHub Markdown viewer":
       require offset >= 0
       let title = textView.characterRect(text[0 ..< offset].runeLen)
       check button.frame().midpoint.y in title.minY .. title.maxY
-      check button.frame().maxX <= title.minX
+      check button.frame().minX < title.minX
+      check button.frame().maxX >= title.maxX
 
   test "gh JSON preserves issue bodies and PR metadata":
     let snapshot = sampleSnapshot()
@@ -322,13 +336,15 @@ suite "Kosmo GitHub Markdown viewer":
     check "Fix \\*\\*wrapping\\*\\* \\[λ\\]" in markdown
     check "> ```\n> unterminated fence\n\n## Pull Requests" in markdown
     check "https://github.com/owner/project/issues/7" in markdown
+    check "/projects/project · [Open project on GitHub](<https://github.com/owner/project>)" in
+      markdown
     check (
       "### \\#7 Fix \\*\\*wrapping\\*\\* \\[λ\\]\n\n" &
       "**Open** · @alice · updated 2026\\-10\\-06 · [Open issue #7 on GitHub]"
     ) in markdown
     check (
-      "### [\\#8 Improve rendering](<https://github.com/owner/project/pull/8>)\n\n" &
-      "**Open** · Draft"
+      "### \\#8 Improve rendering\n\n**Open** · Draft · " &
+      "[Open PR #8 on GitHub](<https://github.com/owner/project/pull/8>)"
     ) in markdown
     check "Labels: `bug`\n" in markdown
     check "`feature/viewer` → `main` · [Open diff in Kosmo](kosmo-pr-diff:8)" in
@@ -337,6 +353,9 @@ suite "Kosmo GitHub Markdown viewer":
     check "State:" notin markdown
     snapshot.items[0].url = "javascript:alert(1)"
     check "javascript:" notin snapshot.gitHubMarkdown()
+    snapshot.items[1].url = "https://git.example.com/team/repo/pull/8?tab=files#diff"
+    check "[Open project on GitHub](<https://git.example.com/team/repo>)" in
+      snapshot.gitHubMarkdown()
 
   test "description headings sit below item titles and code is unchanged":
     var snapshot = sampleSnapshot()
@@ -515,37 +534,53 @@ suite "Kosmo GitHub Markdown viewer":
       openedLink = link
       true
     let textView = panel.markdownView.textView()
+    proc clickHeading(label: string) =
+      let rendered = textView.textStorage().stringValue()
+      let offset = rendered.find(label)
+      require offset >= 0
+      let index = rendered[0 ..< offset].runeLen
+      check not textView.openLinkAtIndex(index)
+      require textView.clickAt(textView.characterRect(index).midpoint)
+      require panel.waitForGitHub()
+      require panel.markdownView.waitForMarkdownLayout()
+
+    clickHeading("Issues (1)")
+    check "#7 Fix" notin textView.textStorage().stringValue()
+    check "#8 Improve" in textView.textStorage().stringValue()
+    clickHeading("Issues (1)")
+    clickHeading("Pull Requests (1)")
+    check "#7 Fix" in textView.textStorage().stringValue()
+    check "#8 Improve" notin textView.textStorage().stringValue()
+    clickHeading("Pull Requests (1)")
     let issueHeading = panel.headingStartingWith("#7 ")
     require not issueHeading.isNil
-    require textView.clickAt(issueHeading.frame().midpoint)
-    require panel.waitForGitHub()
-    require panel.markdownView.waitForMarkdownLayout()
+    clickHeading("Fix")
     check issueHeading.accessibilityValue() == "collapsed"
     check "A needle" notin panel.markdownView.textStorage().stringValue()
     check openedLink == ""
     let prHeading = panel.headingStartingWith("#8 ")
     require not prHeading.isNil
-    require textView.clickAt(prHeading.frame().midpoint)
-    require panel.waitForGitHub()
+    clickHeading("Improve rendering")
     check prHeading.accessibilityValue() == "collapsed"
     let collapsed = panel.markdownView.textStorage().stringValue()
     check "Another needle" notin collapsed
-    let prTitleOffset = collapsed.find("Improve rendering")
-    require prTitleOffset >= 0
-    let
-      prTitleIndex = collapsed[0 ..< prTitleOffset].runeLen
-      prTitlePoint = textView.characterRect(prTitleIndex).midpoint
-    discard textView.clickAt(prTitlePoint)
-    check openedLink == "https://github.com/owner/project/pull/8"
-    check prHeading.accessibilityValue() == "collapsed"
-    require prHeading.accessibilityPerformAction(AccessibilityActionExpand)
-    require panel.waitForGitHub()
+    check "Open PR #8" notin collapsed
+    clickHeading("Improve rendering")
+    check openedLink == ""
     check prHeading.accessibilityValue() == "expanded"
     require issueHeading.accessibilityPerformAction(AccessibilityActionExpand)
     require panel.waitForGitHub()
     require panel.markdownView.waitForMarkdownLayout()
     check issueHeading.accessibilityValue() == "expanded"
     let expanded = panel.markdownView.textStorage().stringValue()
+    for (label, url) in [
+      ("Open project on GitHub", "https://github.com/owner/project"),
+      ("Open PR #8 on GitHub", "https://github.com/owner/project/pull/8"),
+    ]:
+      let offset = expanded.find(label)
+      require offset >= 0
+      require textView.openLinkAtIndex(expanded[0 ..< offset].runeLen)
+      check openedLink == url
     require expanded.find("Open issue #7 on GitHub") >= 0
     let issueLinkIndex =
       expanded[0 ..< expanded.find("Open issue #7 on GitHub")].runeLen
